@@ -2151,7 +2151,10 @@ CssParser::CacheLoadResult CssParser::loadFromCache(const CssSelectorUsage* usag
       clear();
       return CacheLoadResult::Invalid;
     }
-    if (insertResult == RuleInsertResult::Merged) {
+    // A selector repeated later in the sheet is saved twice. Once the filter drops the rules
+    // between the copies they become adjacent and merge, which matches the cascade because
+    // nothing dropped applies to this chapter. Without the filter, adjacent copies mean damage.
+    if (insertResult == RuleInsertResult::Merged && usage == nullptr) {
       LOG_DBG("CSS", "Duplicate selector in CSS cache");
       clear();
       return CacheLoadResult::Invalid;

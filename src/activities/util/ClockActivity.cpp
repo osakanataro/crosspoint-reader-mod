@@ -216,8 +216,11 @@ void ClockActivity::writeBatteryLog(const bool finished) const {
     // Per-hour rates, in tenths so the line stays integer-only. Below a minute
     // the extrapolation says more about the clock than the battery, so skip it.
     if (elapsedMs >= 60000UL) {
-      const long perHourPercentTenths = static_cast<long>(dPercent) * 10L * 3600000L / static_cast<long>(elapsedMs);
-      const long perHourMv = static_cast<long>(dMillivolts) * 3600000L / static_cast<long>(elapsedMs);
+      // 64-bit: long is 32 bits here, and a 60 % drop times 36,000,000 overflows it.
+      const long perHourPercentTenths =
+          static_cast<long>(static_cast<int64_t>(dPercent) * 10 * 3600000 / static_cast<int64_t>(elapsedMs));
+      const long perHourMv =
+          static_cast<long>(static_cast<int64_t>(dMillivolts) * 3600000 / static_cast<int64_t>(elapsedMs));
       // Sign printed separately. Splitting a negative tenths value into integer
       // and fraction loses it whenever the integer part truncates to zero, which
       // is every rate slower than 1 %/h -- i.e. every rate worth measuring.

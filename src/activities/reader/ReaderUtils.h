@@ -107,8 +107,10 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input, const bool
   // both buttons one meaning, which holds for a right-to-left book as well.
   const bool sideOverride = rtlPageProgression && (SETTINGS.sideButtonLayout == CrossPointSettings::PREV_NEXT ||
                                                    SETTINGS.sideButtonLayout == CrossPointSettings::NEXT_PREV);
-  const auto sidePrevButton = sideOverride ? Button::Down : Button::PageBack;
-  const auto sideNextButton = sideOverride ? Button::Up : Button::PageForward;
+  // The override still follows the screen orientation, as PageBack/PageForward do.
+  const bool sideSwapped = sideOverride && input.areSidePageButtonsSwapped();
+  const auto sidePrevButton = sideOverride ? (sideSwapped ? Button::Up : Button::Down) : Button::PageBack;
+  const auto sideNextButton = sideOverride ? (sideSwapped ? Button::Down : Button::Up) : Button::PageForward;
 
   const auto pageButtonTriggered = [&](const Button button) {
     if (usePress) return input.wasPressed(button);

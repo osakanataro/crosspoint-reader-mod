@@ -378,20 +378,7 @@ TextBlock::VerticalRenderStats TextBlock::takeVerticalRenderStats() {
 }
 #endif
 
-void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {
-  // Each token is stacked at its precomputed (xpos, ypos): CJK and kana upright,
-  // Latin runs and the rotating punctuation turned clockwise (see VERTICAL_PUNCTUATION).
-  //
-  // Both adjustments below are measured against the full-width character cell -- the
-  // em advance layoutVerticalColumns stacked by -- and NOT the column pitch. The two
-  // differ: the pitch is the font's line height, which for a CJK face runs well wider
-  // than the em (NotoSansJP 16pt: 48 px pitch, 33 px em). Upright glyphs land against
-  // the cell's left edge, so centring anything on the pitch instead pushes it right,
-  // out of line with the column of kanji above and below it.
-  //
-  // Every upright token is full-width, so the first one measures the cell for the whole
-  // block. A block of nothing but Latin has none to measure; fall back to the line height,
-  // matching layoutVerticalColumns' own fallback for cjkCharAdvance.
+int TextBlock::verticalCellWidth(const GfxRenderer& renderer, const int fontId) const {
   // The layout's cell width travels with the block; the scan below only serves
   // blocks serialized before it did, and misses on columns holding no upright word.
   int cellWidth = vertCellWidth;
@@ -407,6 +394,24 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
     // width from the one the parser laid the columns out with (see getCjkCellWidth).
     cellWidth = renderer.getCjkCellWidth(fontId);
   }
+  return cellWidth;
+}
+
+void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {
+  // Each token is stacked at its precomputed (xpos, ypos): CJK and kana upright,
+  // Latin runs and the rotating punctuation turned clockwise (see VERTICAL_PUNCTUATION).
+  //
+  // Both adjustments below are measured against the full-width character cell -- the
+  // em advance layoutVerticalColumns stacked by -- and NOT the column pitch. The two
+  // differ: the pitch is the font's line height, which for a CJK face runs well wider
+  // than the em (NotoSansJP 16pt: 48 px pitch, 33 px em). Upright glyphs land against
+  // the cell's left edge, so centring anything on the pitch instead pushes it right,
+  // out of line with the column of kanji above and below it.
+  //
+  // Every upright token is full-width, so the first one measures the cell for the whole
+  // block. A block of nothing but Latin has none to measure; fall back to the line height,
+  // matching layoutVerticalColumns' own fallback for cjkCharAdvance.
+  const int cellWidth = verticalCellWidth(renderer, fontId);
 
   // Cell top -> the y drawText expects. drawText adds the ascender itself, and for a CJK
   // face that reaches past the em box, dropping every glyph low in its cell until the last

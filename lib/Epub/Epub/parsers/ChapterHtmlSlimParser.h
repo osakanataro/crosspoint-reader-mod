@@ -359,7 +359,7 @@ class ChapterHtmlSlimParser {
   // false when the run should go through the ordinary tokenizer after all.
   bool flushForcedOrientation(EpdFontFamily::Style fontStyle, CssTextOrientation orientation);
   // Sideways token, split into column-sized pieces when it is taller than the column.
-  void addSidewaysToken(std::string token, EpdFontFamily::Style fontStyle);
+  void addSidewaysToken(std::string token, EpdFontFamily::Style fontStyle, uint32_t visibleOffset);
   void applyHorizontalEmphasis(size_t wordIndex);
   void pushDecorationStyleEntry(CssTextDecoration defaultDecoration, const CssStyle& cssStyle);
   void emitHorizontalRule(const BlockStyle& blockStyle);

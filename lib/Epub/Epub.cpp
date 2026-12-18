@@ -188,12 +188,12 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, const 
     }
   }
 
-  // The named cover is an SVG wrapper rather than a picture. Cover BMP generation only
-  // understands JPEG and PNG, so follow the one <image> inside it.
+  // The named cover is an SVG wrapper rather than a picture. Cover BMP generation reads
+  // only bitmaps, so follow the one <image> inside it.
   if (FsHelpers::checkFileExtension(bookMetadata.coverItemHref, ".svg")) {
     const auto inWrapper = findCoverImageInDocument(bookMetadata.coverItemHref);
     if (inWrapper.empty()) {
-      LOG_DBG("EBP", "Cover SVG holds no JPEG/PNG reference: %s", bookMetadata.coverItemHref.c_str());
+      LOG_DBG("EBP", "Cover SVG holds no bitmap reference: %s", bookMetadata.coverItemHref.c_str());
       bookMetadata.coverItemHref.clear();
     } else {
       LOG_DBG("EBP", "Cover SVG wraps %s", inWrapper.c_str());
@@ -1030,9 +1030,11 @@ std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
     base = docHref.substr(0, lastSlash + 1);
   }
 
-  // xlink:href="..." (SVG <image>) and src="..." (<img>). Only JPEG and PNG are taken, so a GIF
-  // ornament earlier in the document does not shadow the picture that follows it.
+  // xlink:href="..." (SVG <image>) and src="..." (<img>). JPEG and PNG come first, so a GIF
+  // ornament earlier in the document does not shadow the picture that follows it; a GIF is
+  // taken only when the document holds nothing else.
   std::string imageRef;
+  std::string_view gifRef;
   for (const char* pattern : {"xlink:href=\"", "src=\""}) {
     auto pos = doc.find(pattern);
     while (pos != std::string::npos) {
@@ -1044,11 +1046,13 @@ std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
           imageRef = ref;
           break;
         }
+        if (gifRef.empty() && FsHelpers::hasGifExtension(ref)) gifRef = ref;
       }
       pos = doc.find(pattern, pos);
     }
     if (!imageRef.empty()) break;
   }
+  if (imageRef.empty()) imageRef = gifRef;
   if (imageRef.empty()) return {};
 
   return FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(base + imageRef));

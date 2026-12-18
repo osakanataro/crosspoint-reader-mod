@@ -18,6 +18,11 @@ constexpr unsigned long FAILURE_DWELL_MS = 3000;
 
 void FontFlashCacheActivity::onEnter() {
   Activity::onEnter();
+  // Set before the first draw, which shows them, and never written while the render task reads.
+  char path[SdCardFontFamilyInfo::PATH_BUFFER_SIZE];
+  const auto* file = sdFontSystem.cacheCandidate(path, sizeof(path));
+  familyName_ = SETTINGS.sdFontFamilyName;
+  pointSize_ = file ? file->pointSize : 0;
   requestUpdate();
 }
 
@@ -39,8 +44,6 @@ void FontFlashCacheActivity::loop() {
 void FontFlashCacheActivity::run() {
   char path[SdCardFontFamilyInfo::PATH_BUFFER_SIZE];
   const auto* file = sdFontSystem.cacheCandidate(path, sizeof(path));
-  familyName_ = SETTINGS.sdFontFamilyName;
-  pointSize_ = file ? file->pointSize : 0;
 
   SdCardFontCache::Result result = SdCardFontCache::Result::TooLarge;
   if (file) {

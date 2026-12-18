@@ -512,7 +512,7 @@ namespace {
 // diagnostic build.
 constexpr uint8_t IMG_EVENT_COUNT = 48;
 char imgEvents[IMG_EVENT_COUNT][96];
-uint8_t imgEventCount = 0;  // total recorded; ring position = count % IMG_EVENT_COUNT
+uint32_t imgEventCount = 0;  // total recorded; ring position = count % IMG_EVENT_COUNT
 }  // namespace
 
 // Allocation tags (diag env links with -Wl,--wrap=malloc/calloc/realloc). Each block is 12 bytes
