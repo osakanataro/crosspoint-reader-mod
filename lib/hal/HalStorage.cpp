@@ -2,6 +2,7 @@
 
 #include <FS.h>  // need to be included before SdFat.h for compatibility with FS.h's File class
 #include <Logging.h>
+#include <Memory.h>
 #include <SDCardManager.h>
 #include <esp_heap_caps.h>
 #if FREEINK_CAP_USB_MSC
@@ -178,7 +179,14 @@ HalFile& HalFile::operator=(HalFile&&) = default;
 
 HalFile HalStorage::open(const char* path, const oflag_t oflag) {
   StorageLock lock;  // ensure thread safety for the duration of this function
-  return HalFile(std::make_unique<HalFile::Impl>(SDCard.open(path, oflag)));
+  FsFile fsFile = SDCard.open(path, oflag);
+  if (!fsFile.isOpen()) return {};
+  auto fileImpl = makeUniqueNoThrow<HalFile::Impl>(std::move(fsFile));
+  if (!fileImpl) {
+    LOG_ERR("HALSTORAGE", "OOM while opening file");
+    return {};
+  }
+  return HalFile(std::move(fileImpl));
 }
 
 bool HalStorage::mkdir(const char* path, const bool pFlag) { HAL_STORAGE_WRAPPED_CALL(mkdir, path, pFlag); }
@@ -199,9 +207,18 @@ bool HalStorage::rmdir(const char* path) { HAL_STORAGE_WRAPPED_CALL(rmdir, path)
 bool HalStorage::openFileForRead(const char* moduleName, const char* path, HalFile& file) {
   StorageLock lock;  // ensure thread safety for the duration of this function
   FsFile fsFile;
-  bool ok = SDCard.openFileForRead(moduleName, path, fsFile);
-  file = HalFile(std::make_unique<HalFile::Impl>(std::move(fsFile)));
-  return ok;
+  if (!SDCard.openFileForRead(moduleName, path, fsFile)) {
+    file = {};
+    return false;
+  }
+  auto fileImpl = makeUniqueNoThrow<HalFile::Impl>(std::move(fsFile));
+  if (!fileImpl) {
+    LOG_ERR(moduleName, "OOM while opening file for read");
+    file = {};
+    return false;
+  }
+  file = HalFile(std::move(fileImpl));
+  return true;
 }
 
 bool HalStorage::openFileForRead(const char* moduleName, const std::string& path, HalFile& file) {
@@ -211,9 +228,18 @@ bool HalStorage::openFileForRead(const char* moduleName, const std::string& path
 bool HalStorage::openFileForWrite(const char* moduleName, const char* path, HalFile& file) {
   StorageLock lock;  // ensure thread safety for the duration of this function
   FsFile fsFile;
-  bool ok = SDCard.openFileForWrite(moduleName, path, fsFile);
-  file = HalFile(std::make_unique<HalFile::Impl>(std::move(fsFile)));
-  return ok;
+  if (!SDCard.openFileForWrite(moduleName, path, fsFile)) {
+    file = {};
+    return false;
+  }
+  auto fileImpl = makeUniqueNoThrow<HalFile::Impl>(std::move(fsFile));
+  if (!fileImpl) {
+    LOG_ERR(moduleName, "OOM while opening file for write");
+    file = {};
+    return false;
+  }
+  file = HalFile(std::move(fileImpl));
+  return true;
 }
 
 bool HalStorage::openFileForWrite(const char* moduleName, const std::string& path, HalFile& file) {
@@ -265,11 +291,21 @@ size_t HalFile::write(const void* buf, size_t count) { HAL_FILE_WRAPPED_CALL(wri
 size_t HalFile::write(uint8_t b) { HAL_FILE_WRAPPED_CALL(write, b); }
 bool HalFile::isDirectory() const { HAL_FILE_FORWARD_CALL(isDirectory, ); }  // already thread-safe, no need to wrap
 void HalFile::rewindDirectory() { HAL_FILE_WRAPPED_CALL(rewindDirectory, ); }
-bool HalFile::close() { HAL_FILE_WRAPPED_CALL(close, ); }
+bool HalFile::close() {
+  HalStorage::StorageLock lock;
+  return !impl || impl->file.close();
+}
 HalFile HalFile::openNextFile() {
   HalStorage::StorageLock lock;
   assert(impl != nullptr);
-  return HalFile(std::make_unique<Impl>(impl->file.openNextFile()));
+  FsFile fsFile = impl->file.openNextFile();
+  if (!fsFile.isOpen()) return {};
+  auto fileImpl = makeUniqueNoThrow<Impl>(std::move(fsFile));
+  if (!fileImpl) {
+    LOG_ERR("HALSTORAGE", "OOM while opening next file");
+    return {};
+  }
+  return HalFile(std::move(fileImpl));
 }
 bool HalFile::isOpen() const { return impl != nullptr && impl->file.isOpen(); }  // already thread-safe, no need to wrap
 HalFile::operator bool() const { return isOpen(); }

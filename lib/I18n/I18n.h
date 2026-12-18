@@ -23,6 +23,10 @@ class I18n {
   const char* getLanguageName(Language lang) const;
   static Language languageFromCode(const char* code);
 
+  // Non-ASCII letters (UTF-8, sorted) used by a language's strings: what a UI
+  // font must carry to show that language
+  static const char* getUiLetters(Language lang);
+
  private:
   I18n() : _language(Language::EN) {}
 
