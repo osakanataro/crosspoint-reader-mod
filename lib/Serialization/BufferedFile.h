@@ -1,10 +1,13 @@
 #pragma once
 #include <HalStorage.h>
+#include <Logging.h>
 #include <Memory.h>
 
 #include <algorithm>
 #include <cstring>
 #include <string>
+
+#include "Serialization.h"
 
 namespace serialization {
 
@@ -110,6 +113,12 @@ class BufferedFileReader {
   // Logical read position.
   size_t position() const { return bufStart + off; }
 
+  // Bytes left to read: what is still buffered plus what the file holds past it.
+  size_t remaining() const {
+    const int rest = file.available();
+    return (fill - off) + (rest > 0 ? static_cast<size_t>(rest) : 0);
+  }
+
   bool seek(const size_t target) {
     // Within the buffered window: just move the cursor.
     if (cap != 0 && target >= bufStart && target < bufStart + fill) {
@@ -149,13 +158,29 @@ inline void writeString(BufferedFileWriter& out, const std::string& s) {
   out.write(s.data(), len);
 }
 
-inline void readString(BufferedFileReader& in, std::string& s) {
-  uint32_t len;
-  readPod(in, len);
-  s.resize(len);
-  if (len > 0) {
-    in.read(&s[0], len);
+// See Serialization.h's readString() overloads for why this returns bool: a
+// rejected length leaves the stream desynced, so the caller must abort the
+// whole record rather than continue parsing.
+[[nodiscard]] inline bool readString(BufferedFileReader& in, std::string& s) {
+  uint32_t len = 0;
+  if (in.read(&len, sizeof(len)) != sizeof(len)) {
+    s.clear();
+    return false;
   }
+  // See Serialization.h's MAX_SERIALIZED_STRING_LEN for why this is capped, and its HalFile
+  // overload for why the remaining bytes are checked before resizing.
+  if (len > MAX_SERIALIZED_STRING_LEN || len > in.remaining()) {
+    LOG_ERR("SER", "readString: length %u exceeds max, treating as corrupt", len);
+    s.clear();
+    return false;
+  }
+  s.resize(len);
+  // A file cut short inside the string is as corrupt as an oversized length.
+  if (len > 0 && in.read(&s[0], len) != len) {
+    s.clear();
+    return false;
+  }
+  return true;
 }
 
 }  // namespace serialization

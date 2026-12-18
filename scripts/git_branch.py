@@ -79,7 +79,8 @@ def get_base_version(project_dir):
 def inject_version(env):
     # Only applies to development environments; release envs set the
     # version via build_flags in platformio.ini and are unaffected.
-    if env['PIOENV'] not in (
+    pioenv = env['PIOENV']
+    if pioenv not in (
         'default', 'sticky', 'ws397', 'x4pro', 'x4c', 'metalio_eink4', 'papermono', 'eego_a4',
         'picco', 'onepage'
     ):
@@ -89,7 +90,8 @@ def inject_version(env):
     base_version = get_base_version(project_dir)
     branch = get_git_branch(project_dir)
     short_sha = get_git_short_sha(project_dir)
-    version_string = f'{base_version}-dev-{branch}-{short_sha}'
+    board = '-x4pro' if pioenv == 'x4pro' else ''
+    version_string = f'{base_version}-dev-{branch}-{short_sha}{board}'
 
     def add_version(build_env, node):
         # Only these translation units depend on Git metadata. Keep library and
