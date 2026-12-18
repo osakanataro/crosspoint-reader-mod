@@ -1,6 +1,7 @@
-# CodeRabbit settings for this fork. Daily work lands on vertical-2.0.0; a PR from it into the
-# default branch vertical-2.0.0review is reviewed here, then the default branch is fast-forwarded
-# to the reviewed head.
+# CodeRabbit settings for this fork. Daily work lands on the branch for the current upstream
+# release (vertical-<version>); a PR from it into the default branch for-review is reviewed here,
+# then for-review is fast-forwarded to the reviewed head. For a new upstream release, for-review
+# moves to that release tag first.
 language: ja-JP
 reviews:
   auto_review:
