@@ -37,6 +37,8 @@ set(image_test_includes
   ${REPO_ROOT}/lib/GfxRenderer
   ${REPO_ROOT}/lib/GifSupport
   ${REPO_ROOT}/lib/ImageOps/include
+  ${REPO_ROOT}/lib/Memory
+  ${REPO_ROOT}/lib/miniz/src
   ${REPO_ROOT}/lib/Serialization)
 
 # Link the disabled converters alongside the enabled ones without changing firmware APIs.
@@ -58,7 +60,11 @@ add_executable(ImageCacheReplayTest ImageCacheReplayTest.cpp ImageScalingTest.cp
   ${converters}/GifToFramebufferConverter.cpp
   ${converters}/PortraitImageRows.cpp
   ${converters}/PortraitImageWriter.cpp
+  ${converters}/PngStreamDecoder.cpp
   ${REPO_ROOT}/lib/Epub/Epub/blocks/ImageBlock.cpp
+  ${REPO_ROOT}/lib/Memory/BuildScratch.cpp
+  ${REPO_ROOT}/lib/miniz/src/InflateStream.cpp
+  ${REPO_ROOT}/lib/miniz/src/miniz_impl.c
   ${REPO_ROOT}/lib/GfxRenderer/Bitmap.cpp
   ${REPO_ROOT}/lib/GfxRenderer/BitmapHelpers.cpp
   ${REPO_ROOT}/lib/GfxRenderer/ImagePackedWriter.cpp

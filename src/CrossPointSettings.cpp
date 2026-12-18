@@ -112,6 +112,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   if (uiFontFamilyName[0] != '\0') {
     doc["uiFontFamilyName"] = uiFontFamilyName;
   }
+  doc["sdFontFlashCache"] = sdFontFlashCache;
   // Dictionary folder name — uses dynamic getter/setter in SettingsList, save manually
   if (dictionaryName[0] != '\0') {
     doc["dictionaryName"] = dictionaryName;
@@ -300,6 +301,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   const char* ufn = doc["uiFontFamilyName"] | "";
   strncpy(uiFontFamilyName, ufn, sizeof(uiFontFamilyName) - 1);
   uiFontFamilyName[sizeof(uiFontFamilyName) - 1] = '\0';
+  sdFontFlashCache = (doc["sdFontFlashCache"] | (uint8_t)0) != 0 ? 1 : 0;
   if (sdFontFamilyName[0] == '\0') {
     switch (storedFontFamily) {
       case LEGACY_NOTOSERIF:
@@ -375,6 +377,9 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
     spec.publisherFonts = static_cast<PublisherFonts>(publisherFonts);
   }
 #endif
+  // Set here rather than at the call sites so every build (foreground, extension) lays out
+  // vertical columns with the same ruby reserve, and so the same column count.
+  spec.rightMargin = screenMargin;
   return spec;
 }
 
