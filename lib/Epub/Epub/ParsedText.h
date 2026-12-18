@@ -191,7 +191,7 @@ class ParsedText {
   // plus its orientation class. Bypasses the horizontal focus/bidi machinery -- vertical
   // layout stacks tokens down a column and composes columns right-to-left.
   void addVerticalToken(std::string_view token, EpdFontFamily::Style fontStyle, VerticalTextUtils::VerticalBehavior vb,
-                        uint32_t visibleTextOffset = 0);
+                        uint32_t visibleTextOffset);
   // Reserve the per-token parallel arrays for `additionalTokens` more pushes. Callers that
   // append a burst of tokens (a CJK-split word, a buffer of vertical cells) should call this
   // first so the arrays grow once instead of doubling repeatedly mid-burst.

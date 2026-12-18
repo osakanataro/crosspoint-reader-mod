@@ -28,7 +28,9 @@
 
 class FontDownloadActivity final : public UiListActivity {
  public:
-  explicit FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // restartOnExit=false leaves the Wi-Fi restart to the caller, which must then do it
+  // itself once its result handler has saved what it needs.
+  explicit FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool restartOnExit = true);
 
   void onEnter() override;
   void onExit() override;
@@ -108,6 +110,7 @@ class FontDownloadActivity final : public UiListActivity {
   unsigned long lastProgressRepaintMs_ = 0;
   int downloadingFamilyIndex_ = 0;
   std::string errorMessage_;
+  bool restartOnExit_ = true;
   bool cancelRequested_ = false;
   // Set when the cancel came from the home gesture (consumed by the download
   // callback's own input pump); exit to home after the abort unwinds.

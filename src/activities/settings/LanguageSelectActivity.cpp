@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <WiFi.h>
 
 #include <algorithm>
 #include <iterator>
@@ -12,6 +13,7 @@
 #include "I18nKeys.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
+#include "SilentRestart.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 
@@ -78,9 +80,13 @@ void LanguageSelectActivity::activateIndex(const int index) {
                              keepLanguageOrRevert(previousLang);
                              return;
                            }
-                           startActivityForResult(
-                               std::make_unique<FontDownloadActivity>(renderer, mappedInput),
-                               [this, previousLang](const ActivityResult&) { keepLanguageOrRevert(previousLang); });
+                           // The download screen restarts the device to recover the heap Wi-Fi
+                           // fragmented. Save the language first, then restart here.
+                           startActivityForResult(std::make_unique<FontDownloadActivity>(renderer, mappedInput, false),
+                                                  [this, previousLang](const ActivityResult&) {
+                                                    keepLanguageOrRevert(previousLang);
+                                                    if (WiFi.getMode() != WIFI_MODE_NULL) silentRestart();
+                                                  });
                          });
 }
 

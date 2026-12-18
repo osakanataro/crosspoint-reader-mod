@@ -7,10 +7,9 @@
 // src/images/ClockDigits.h.
 //
 // Deliberately free of everything the rest of the UI needs. It takes no
-// activity, no theme, no font and no settings, because the path that calls it
-// most often is a timer wake that has not mounted the SD card and never will --
-// see the clock-mode branch in setup(). Fonts would break that: an SD font is
-// on the card, and the built-in ones stop at 18 pt.
+// activity, no theme, no font and no settings, so a minute's redraw never
+// touches the SD card: an SD font is on the card, and the built-in ones stop
+// at 18 pt.
 namespace ClockFace {
 
 // Draws the face and pushes it to the panel. Sets the orientation itself: the

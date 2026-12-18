@@ -98,7 +98,7 @@ namespace {
 //   isVertical, vertical TextBlocks with ypos and cell width), images honour max-width/max-height,
 //   Kangxi radicals stand upright, kana repeat marks stay whole.
 // v81: the OST additions above on top of upstream v80.
-constexpr uint8_t SECTION_FILE_VERSION = 81;
+constexpr uint8_t SECTION_FILE_VERSION = 82;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

@@ -21,6 +21,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cstring>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -83,8 +85,12 @@ bool bookIsVertical(const Epub* epub) {
   if (epub == nullptr || !epub->isPageProgressionRtl()) {
     return false;
   }
+  // Language tags are case-insensitive (BCP 47): "JA" and "zh-TW" count too.
   const std::string& lang = epub->getLanguage();
-  return lang.rfind("ja", 0) == 0 || lang.rfind("jp", 0) == 0 || lang.rfind("zh", 0) == 0;
+  if (lang.size() < 2) return false;
+  const char prefix[3] = {static_cast<char>(tolower(static_cast<unsigned char>(lang[0]))),
+                          static_cast<char>(tolower(static_cast<unsigned char>(lang[1]))), '\0'};
+  return strcmp(prefix, "ja") == 0 || strcmp(prefix, "jp") == 0 || strcmp(prefix, "zh") == 0;
 }
 
 constexpr int PAGE_TURN_RATES[] = {1, 1, 3, 6, 12};
@@ -99,6 +105,13 @@ int clippingWordFont(const GfxRenderer& renderer, const int fontId, const TextBl
 Rect clippingWordRect(const GfxRenderer& renderer, const int fontId, const PageLine& line, const uint16_t i,
                       const int top, const int left, const int wordWidth) {
   const auto& block = line.getBlock();
+  if (block->vertical()) {
+    // A vertical column: the word sits at its own place down the column, one cell wide.
+    const int cell =
+        block->verticalCellWidth(renderer, TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId));
+    return Rect{left + line.xPos + block->wordXpos(i), top + line.yPos + block->wordYpos(i), cell,
+                block->verticalExtent(i, cell)};
+  }
   const int wordFont = clippingWordFont(renderer, fontId, *block, i);
   const char* text = block->wordText(i);
   const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
@@ -423,6 +436,12 @@ void EpubReaderActivity::openReaderMenu() {
     RenderLock lock(RenderLock::Mode::Try);
     if (lock.ownsLock() && section && section->isBuilding() && !buildTickHeapGate()) {
       section->suspendBuild();
+      // Nothing persisted (an SD write failed): a section left with no pages reads as an
+      // empty chapter. Drop it so the next draw loads the chapter again.
+      if (!section->isPartial() && section->pageCount == 0) {
+        nextPageNumber = section->currentPage;
+        section.reset();
+      }
     }
   }
 
@@ -2738,12 +2757,15 @@ bool EpubReaderActivity::drawClippingHighlights(const Page& page, const int font
       if (width > 0) {
         const int highlightRight = x + width;
         const int previousHighlightRight = previousHighlightX + previousHighlightWidth;
-        if (hasPreviousHighlight && previousHighlightRight < x) {
-          fillHighlight(previousHighlightRight, y, x - previousHighlightRight, renderer.getLineHeight(fontId));
-        } else if (hasPreviousHighlight && highlightRight < previousHighlightX) {
-          fillHighlight(highlightRight, y, previousHighlightX - highlightRight, renderer.getLineHeight(fontId));
+        // Vertical cells already touch down the column; only a line needs its word gaps filled.
+        const bool vertical = block->vertical();
+        const int height = vertical ? rect.height : renderer.getLineHeight(fontId);
+        if (!vertical && hasPreviousHighlight && previousHighlightRight < x) {
+          fillHighlight(previousHighlightRight, y, x - previousHighlightRight, height);
+        } else if (!vertical && hasPreviousHighlight && highlightRight < previousHighlightX) {
+          fillHighlight(highlightRight, y, previousHighlightX - highlightRight, height);
         }
-        fillHighlight(x, y, width, renderer.getLineHeight(fontId));
+        fillHighlight(x, y, width, height);
         previousHighlightX = x;
         previousHighlightWidth = width;
         hasPreviousHighlight = true;

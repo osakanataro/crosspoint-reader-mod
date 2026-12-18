@@ -96,6 +96,10 @@ struct Block {
   LaidOutText laidOutWord(uint16_t i) const { return {wordText(i), nullptr}; }
   EpdFontFamily::Style wordStyle(uint16_t i) const { return styles.empty() ? EpdFontFamily::REGULAR : styles[i]; }
   int wordXpos(uint16_t i) const { return positions.empty() ? 0 : positions[i]; }
+  bool vertical() const { return false; }
+  int wordYpos(uint16_t) const { return 0; }
+  int verticalCellWidth(const Renderer&, int) const { return 0; }
+  int verticalExtent(uint16_t, int cell) const { return cell; }
   Range wordSourceRange(uint16_t i) const {
     return prefixSpace && i == 0 ? Range{range.start, range.start + 1} : range;
   }

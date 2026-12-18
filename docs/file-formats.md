@@ -100,6 +100,12 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 82 (OST fork)
+
+Same layout as version 81. Vertical pages now record the source text offset of
+their first character, and the bottom margin of a long vertical paragraph is
+kept on every column.
+
 ### Version 81 (OST fork)
 
 Adds vertical writing on top of version 80. The header gains an `isVertical`

@@ -29,8 +29,11 @@
 
 namespace fui = freeink::ui;
 
-FontDownloadActivity::FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : UiListActivity("FontDownload", renderer, mappedInput), fontInstaller_(sdFontSystem.registry()) {}
+FontDownloadActivity::FontDownloadActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                           const bool restartOnExit)
+    : UiListActivity("FontDownload", renderer, mappedInput),
+      fontInstaller_(sdFontSystem.registry()),
+      restartOnExit_(restartOnExit) {}
 
 void FontDownloadActivity::activateIndex(const int index) {
   switch (state_) {
@@ -97,7 +100,7 @@ void FontDownloadActivity::onExit() {
   if (WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestart();
+    if (restartOnExit_) silentRestart();
   }
 }
 
@@ -607,8 +610,10 @@ bool FontDownloadActivity::computeFileCrc32(const char* path, uint32_t& outCrc) 
 }
 
 void FontDownloadActivity::suspendFontsForMutation(const char* familyName) {
+  // The UI-language family is loaded without a setting naming it, so check it as well.
   if (fontsSuspended_ || (strcasecmp(familyName, SETTINGS.uiFontFamilyName) != 0 &&
-                          strcasecmp(familyName, SETTINGS.sdFontFamilyName) != 0))
+                          strcasecmp(familyName, SETTINGS.sdFontFamilyName) != 0 &&
+                          strcasecmp(familyName, sdFontSystem.uiFamilyName().c_str()) != 0))
     return;
   RenderLock lock(*this);
   sdFontSystem.releaseForStorage(renderer);

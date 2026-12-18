@@ -60,6 +60,7 @@ class ClipSelectionActivity final : public Activity {
     bool paragraphStart = false;
     bool isRtl = false;
     bool discretionaryHyphen = false;
+    bool vertical = false;  // in a vertical column: rows are columns, read top to bottom
   };
 
   static constexpr size_t MAX_SELECTABLE_WORDS = 240;
@@ -71,13 +72,14 @@ class ClipSelectionActivity final : public Activity {
   int firstAction() const { return lookupAvailable ? 0 : 1; }
   int actionCount() const { return mode == Mode::DefinitionLookup ? 1 : 3 - firstAction(); }
   int actionAt(int x, int y) const;
-  int closestInRow(uint16_t row, int centerX) const;
+  int closestInRow(uint16_t row, int center, bool alongY = false) const;
   int wordAt(int x, int y) const;
   int dragWordAt(int x, int y) const;
   bool selectionContains(int x, int y) const;
   int nextPageStartIndexForTouchDrag() const;
   bool isWithinCurrentPageEndDwellSlop(int x, int y) const;
   void moveVertical(int direction);
+  void moveAlongColumn(int direction);
   void selectIndex(int index);
   void moveToPage(int pageOffset);
   void confirmSelection(ClippingResult::Action action = ClippingResult::Action::Clip);
