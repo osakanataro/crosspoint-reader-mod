@@ -7,6 +7,12 @@
 // Only target metadata is simulated; production DirectPixelWriter performs writes.
 class GfxRenderer {
  public:
+  // The fixture has no framebuffer to lend; decodes run as without a loan.
+  class FrameBufferLoan {
+   public:
+    explicit FrameBufferLoan(GfxRenderer&) {}
+    void end() {}
+  };
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
   enum Orientation { Portrait, LandscapeClockwise, PortraitInverted, LandscapeCounterClockwise };
   uint8_t* target = nullptr;

@@ -48,3 +48,10 @@ Language I18n::languageFromCode(const char* code) {
   }
   return Language::EN;
 }
+
+const char* I18n::getUiLetters(Language lang) {
+  if (lang >= Language::_COUNT) {
+    lang = Language::EN;
+  }
+  return UI_LETTERS[static_cast<size_t>(lang)];
+}

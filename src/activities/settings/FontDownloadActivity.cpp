@@ -76,6 +76,16 @@ void FontDownloadActivity::onBackButton() {
 
 void FontDownloadActivity::onEnter() {
   UiListActivity::onEnter();
+  {
+    // The reader's SD fonts are not drawn here, and left loaded they sit between
+    // the Wi-Fi, manifest and TLS blocks: a C3 then has the total for a download
+    // but no 20 KB in one piece. Unload them before those allocations; the UI
+    // family comes back at once for this screen. Leaving restarts the device,
+    // which loads everything again.
+    RenderLock lock(*this);
+    sdFontSystem.releaseForStorage(renderer);
+    sdFontSystem.applyUiLanguage(renderer);
+  }
   WiFi.mode(WIFI_STA);
   startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
                          [this](const ActivityResult& result) { onWifiSelectionComplete(!result.isCancelled); });
@@ -635,6 +645,12 @@ void FontDownloadActivity::downloadFamily(ManifestFamily& family) {
     RenderLock lock(*this);
     state_ = ERROR;
     errorMessage_ = tr(STR_MEMORY_ERROR);
+#ifdef INPUT_DIAG
+    char heap[40];
+    snprintf(heap, sizeof(heap), " (%u / %u)", static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    errorMessage_ += heap;
+#endif
     return;
   }
 

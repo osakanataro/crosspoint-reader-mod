@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -90,6 +91,8 @@ class SdCardFontRegistry {
   const std::vector<SdCardFontFamilyInfo>& getFamilies() const { return families_; }
   const SdCardFontFamilyInfo* findFamily(std::string_view name) const;
   int getFamilyCount() const { return static_cast<int>(families_.size()); }
+  // Bumped by every discover(), so callers can tell the family list changed.
+  uint32_t generation() const { return generation_.load(std::memory_order_acquire); }
 
 #if CROSSPOINT_VECTOR_FONTS
   // Changes on every scan, including empty or incomplete scans.
@@ -103,6 +106,7 @@ class SdCardFontRegistry {
 
  private:
   std::vector<SdCardFontFamilyInfo> families_;  // sorted alphabetically
+  std::atomic<uint32_t> generation_{0};
 
   static bool parseFilename(const char* filename, uint8_t& size, uint8_t& style);
   // True when `filename` is exactly "<family>_<size>.cpfont", the name

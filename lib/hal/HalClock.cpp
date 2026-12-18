@@ -69,6 +69,25 @@ bool HalClock::localTime(struct tm& out) const {
   return true;
 }
 
+bool HalClock::getLocalDateTime(Rtc::DateTime& out) const {
+  if (!_available) return false;
+
+  Rtc::DateTime utc;
+  if (!_sdkRtc.now(utc)) return false;
+  const time_t epoch = epochFromUtc(utc);
+  struct tm local;
+  localtime_r(&epoch, &local);
+
+  out.year = static_cast<uint16_t>(local.tm_year + 1900);
+  out.month = static_cast<uint8_t>(local.tm_mon + 1);
+  out.day = static_cast<uint8_t>(local.tm_mday);
+  out.hour = static_cast<uint8_t>(local.tm_hour);
+  out.minute = static_cast<uint8_t>(local.tm_min);
+  out.second = static_cast<uint8_t>(local.tm_sec);
+  out.weekday = static_cast<uint8_t>(local.tm_wday);
+  return true;
+}
+
 bool HalClock::formatTime(char* buf, size_t bufSize, bool use12Hour) const {
   if (bufSize < (use12Hour ? 9u : 6u)) return false;
   struct tm local;

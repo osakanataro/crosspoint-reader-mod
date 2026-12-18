@@ -1,5 +1,6 @@
 add_executable(TextBlockDisplayTest
   TextBlockDisplayTest.cpp
+  ${REPO_ROOT}/test/chapter_html_slim_parser/ImageBlockStubs.cpp
   ${REPO_ROOT}/lib/Epub/Epub/blocks/TextBlock.cpp
   ${REPO_ROOT}/lib/Epub/Epub/CjkBreaks.cpp
   ${REPO_ROOT}/lib/Epub/Epub/hyphenation/HyphenationCommon.cpp
@@ -11,6 +12,7 @@ add_executable(TextBlockDisplayTest
 target_include_directories(TextBlockDisplayTest PRIVATE
   ${REPO_ROOT}/test/chapter_html_slim_parser/stubs
   ${REPO_ROOT}/lib
+  ${REPO_ROOT}/lib/GfxRenderer
   ${REPO_ROOT}/lib/Epub
   ${REPO_ROOT}/lib/Epub/Epub
   ${REPO_ROOT}/lib/EpdFont

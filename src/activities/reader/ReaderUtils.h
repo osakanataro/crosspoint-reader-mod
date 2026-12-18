@@ -9,6 +9,7 @@
 
 #include <cctype>
 #include <string_view>
+#include <utility>
 
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
@@ -75,22 +76,49 @@ struct PageTurnResult {
   bool fromTilt;
 };
 
-inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
+// `rtlPageProgression`: the book's pages advance right to left (spine page-progression-direction
+// rtl, or an RTL-script language). The controls that carry a left-right sense then have to
+// follow, or every turn is backwards from what the page shows. A vertical Japanese book is the
+// common case; a horizontal Arabic or Hebrew one behaves the same way.
+//
+// The two axis-carrying inputs are treated differently on purpose:
+//
+//   Front Left/Right compose with the orientation flip. Both are transforms of the same
+//   axis -- one because the panel is rotated, one because the text runs the other way --
+//   so applying both is correct: in an inverted vertical book they cancel out.
+//
+//   The side buttons override sideButtonLayout instead of composing. That setting is how
+//   the reader states which side-button end means "forward" for ordinary books, and letting
+//   it compose would mean a reader who had already flipped it by hand to cope with vertical
+//   text now gets the old, wrong behaviour back. SIDE_BUTTONS_DISABLED still wins, since
+//   that is not a direction but an off switch.
+inline PageTurnResult detectPageTurn(const MappedInputManager& input, const bool rtlPageProgression = false) {
+  using Button = MappedInputManager::Button;
   const bool usePress = SETTINGS.longPressButtonBehavior == SETTINGS.OFF;
   const bool tiltNext = SETTINGS.tiltPageTurn && halTiltSensor.wasTiltedForward();
   const bool tiltPrev = SETTINGS.tiltPageTurn && halTiltSensor.wasTiltedBack();
-  const auto frontButtons = getFrontPageTurnButtons(input);
-  const auto pageButtonTriggered = [&](const MappedInputManager::Button button) {
+  // Front Left/Right follow the book's direction on top of the user's swap setting.
+  auto frontButtons = getFrontPageTurnButtons(input);
+  if (rtlPageProgression) std::swap(frontButtons.previous, frontButtons.next);
+
+  // Physical Up/Down when overriding, so sideButtonLayout's direction is bypassed;
+  // PageBack/PageForward otherwise, which is where that setting is applied.
+  // Only the two layouts that carry a direction are overridden: NEXT_NEXT / PREV_PREV give
+  // both buttons one meaning, which holds for a right-to-left book as well.
+  const bool sideOverride = rtlPageProgression && (SETTINGS.sideButtonLayout == CrossPointSettings::PREV_NEXT ||
+                                                   SETTINGS.sideButtonLayout == CrossPointSettings::NEXT_PREV);
+  const auto sidePrevButton = sideOverride ? Button::Down : Button::PageBack;
+  const auto sideNextButton = sideOverride ? Button::Up : Button::PageForward;
+
+  const auto pageButtonTriggered = [&](const Button button) {
     if (usePress) return input.wasPressed(button);
     return input.wasLongPressed(button, SKIP_HOLD_MS) || input.wasReleased(button);
   };
-  const bool prev = tiltPrev || (pageButtonTriggered(MappedInputManager::Button::PageBack) ||
-                                 pageButtonTriggered(frontButtons.previous));
+  const bool prev = tiltPrev || pageButtonTriggered(sidePrevButton) || pageButtonTriggered(frontButtons.previous);
   const bool powerTurn =
       SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && input.wasPowerSingleClick();
   const bool next = input.homeButtonAction() == HomeButtonAction::NextPage || tiltNext ||
-                    pageButtonTriggered(MappedInputManager::Button::PageForward) || powerTurn ||
-                    pageButtonTriggered(frontButtons.next);
+                    pageButtonTriggered(sideNextButton) || powerTurn || pageButtonTriggered(frontButtons.next);
   return {prev, next, tiltPrev || tiltNext};
 }
 

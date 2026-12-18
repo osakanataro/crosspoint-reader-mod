@@ -64,6 +64,7 @@
 #include "util/BookCacheUtils.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FirmwareIdentity.h"
+#include "util/InputDiag.h"
 #include "util/PluginHttp.h"
 #include "util/PluginLocations.h"
 #include "util/TaskWatchdog.h"
@@ -391,6 +392,9 @@ void CrossPointWebServer::begin(GfxRenderer& renderer) {
     RenderLock lock;
     // Any transfer route can replace or delete a file that a loaded font reads.
     sdFontSystem.releaseForStorage(renderer);
+    // The transfer screen itself still draws in the UI language. Uploading over
+    // the UI family's own files while it is loaded is left to the user to avoid.
+    sdFontSystem.applyUiLanguage(renderer);
   }
 
   // Store AP mode flag for later use (e.g., in handleStatus)
@@ -1583,11 +1587,23 @@ void CrossPointWebServer::handleGetSettings() const {
   // Pass the SD font registry so the fontFamily setting's enumStringValues
   // includes SD-resident families — otherwise the web API only exposes the
   // three built-in fonts.
+#if INPUT_DIAG
+  const uint32_t diagEnterFree = ESP.getFreeHeap();
+  const uint32_t diagEnterMax = ESP.getMaxAllocHeap();
+#endif
   std::vector<DictionaryEntry> dictionaries;
   DictionaryRegistry::discover(dictionaries);
   // ?keys=a,b returns only those settings, so a plugin need not read the whole list.
   const String keys = server->arg("keys");
   const auto wants = [&keys](const char* key) { return key && (keys.isEmpty() || listContainsKey(keys, key)); };
+#if INPUT_DIAG
+  {
+    char line[72];
+    snprintf(line, sizeof(line), "web settings enter %u/%u", static_cast<unsigned>(diagEnterFree),
+             static_cast<unsigned>(diagEnterMax));
+    InputDiag::noteImageEvent(line);
+  }
+#endif
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
@@ -1677,12 +1693,21 @@ void CrossPointWebServer::handleGetSettings() const {
     if (seenFirst) reply.write(',');
     seenFirst = true;
     serializeJson(doc, reply);
+    InputDiag::snapshotHeapOwnersIfLower("web:settings", s.key);
     yield();                          // Yield to allow WiFi and other tasks to process during a slow send
     resetTaskWatchdogIfSubscribed();  // Reset watchdog: writing a full chunk blocks on the network
   });
 
   reply.write("]");
   reply.end();
+#if INPUT_DIAG
+  {
+    char line[72];
+    snprintf(line, sizeof(line), "web settings end %u/%u lowest %u", static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()));
+    InputDiag::noteImageEvent(line);
+  }
+#endif
   LOG_DBG("WEB", "Served settings API");
 }
 
