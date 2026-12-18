@@ -1,5 +1,6 @@
 add_executable(SdCardFontTest
   SdCardFontTest.cpp
+  stubs/SdCardFontCacheStub.cpp
   ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
   ${REPO_ROOT}/lib/EpdFont/SdCardFont.cpp
   ${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp
@@ -21,6 +22,7 @@ gtest_discover_tests(SdCardFontTest)
 # Exercise the same font fixtures with the optional PSRAM read staging enabled.
 add_executable(SdCardFontPsramTest
   SdCardFontTest.cpp
+  stubs/SdCardFontCacheStub.cpp
   ${REPO_ROOT}/lib/EpdFont/EpdFont.cpp
   ${REPO_ROOT}/lib/EpdFont/SdCardFont.cpp
   ${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp

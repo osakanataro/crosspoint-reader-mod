@@ -63,6 +63,12 @@ class EpubReaderActivity final : public ReaderActivity {
   int idlePrewarmPage = -1;
   int idlePrewarmOffset = 0;
   bool idlePrewarmBackward = false;
+  // Per-render section-build accounting for INPUT_DIAG. A single chunk can look cheap
+  // (BUILD_PAGES_PER_CHUNK pages, sub-second) while the loop around it still iterates dozens
+  // of times to reach a distant target -- noteBuildChunk's per-chunk max misses that; this
+  // catches the render-level total instead. Reset at the top of renderBook().
+  unsigned long buildAccumMsThisRender = 0;
+  int buildChunkCountThisRender = 0;
   unsigned long lastRenderCompleteMs = 0;
   bool bookmarkRemoved = false;
   std::vector<BookmarkEntry> cachedBookmarks;
@@ -153,6 +159,8 @@ class EpubReaderActivity final : public ReaderActivity {
   // Requires the render lock; heap admission is checked separately by the build tick.
   bool backgroundBuildWanted() const;
   bool buildTickHeapGate();
+  // section->buildSomeMore() plus the INPUT_DIAG chunk timing and the per-render totals above.
+  bool buildChunkTimed(uint16_t pages, bool (*yieldNow)() = nullptr);
   bool buildHeapPaused = false;
   // One bounded build step on the loop task, in a frame whose input did nothing. Lays out about
   // BACKGROUND_BUILD_PAGES_PER_TICK pages (one 1 KB parse step may add more) and hands the loop
@@ -277,6 +285,11 @@ class EpubReaderActivity final : public ReaderActivity {
   void loop() override;
   void prepareForSleep() override;
   void render(RenderLock&& lock) override;
+  // Auto page turn produces no input, so it must hold off the sleep timeout itself. It is idle
+  // between turns, so the CPU may still downclock (needsFullSpeed() would otherwise follow
+  // preventAutoSleep()).
+  bool preventAutoSleep() override { return automaticPageTurnActive; }
+  bool needsFullSpeed() override { return false; }
 
   bool pageTurn(bool isForward) override;
   bool skipPages(int amount) override;

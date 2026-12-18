@@ -386,6 +386,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   char dictionaryName[128] = "";
   // Save successful dictionary lookups to vocabulary history (default off).
   uint8_t vocabularyHistoryEnabled = 0;
+  // Keep a copy of the selected SD reader font in the inactive OTA slot and read it from
+  // there (0 = off). See SdCardFontCache. Independent of the family: it stays set across a
+  // switch to a built-in family and applies again when an SD family is selected.
+  uint8_t sdFontFlashCache = 0;
   // Master switch for all SD-card plugin discovery/execution. New installs keep
   // this disabled; settings migration enables it when pre-existing plugin files
   // are found so a firmware update never silently disables an existing setup.
