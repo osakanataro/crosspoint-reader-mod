@@ -1511,6 +1511,36 @@ TEST_F(ChapterBlockDecorationTest, IndicFirstLetterRuleKeepsQuoteAndClusterInWor
   EXPECT_EQ(opening.wordSourceRange(0).start, before.wordSourceRange(before.wordCount() - 1).end);
 }
 
+// A dropped variation selector still counts in the source offsets: the character after it
+// starts one place later, so a page found by that character's offset lands on it.
+class ChapterVariationSelectorOffsetTest : public ChapterBlockDecorationTest {
+ protected:
+  void expectOffsetsAfterSelectors(const bool vertical, const char* style) {
+    parser.isVertical = vertical;
+    open("body", nullptr);
+    open("p", style);
+    // 葛 IVS 次 ☆ VS15 郎, then a plain 字 to show the offsets stay one apart without selectors.
+    text("\xe8\x91\x9b\xf3\xa0\x84\x80\xe6\xac\xa1\xe2\x98\x86\xef\xb8\x8e\xe9\x83\x8e\xe5\xad\x97");
+    // Read the tokens before layout: vertical columns carry their offsets to the page table.
+    parser.flushPartWordBuffer();
+    std::vector<std::pair<std::string, uint32_t>> tokens;
+    const auto& block = *parser.currentTextBlock;
+    for (size_t i = 0; i < block.size(); ++i) {
+      tokens.emplace_back(std::string(block.wordAt(i)), block.visibleOffsetAt(i));
+    }
+    close("p");
+    const std::vector<std::pair<std::string, uint32_t>> expected = {
+        {"\xe8\x91\x9b", 0}, {"\xe6\xac\xa1", 2}, {"\xe2\x98\x86", 3}, {"\xe9\x83\x8e", 5}, {"\xe5\xad\x97", 6}};
+    EXPECT_EQ(tokens, expected);
+  }
+};
+
+TEST_F(ChapterVariationSelectorOffsetTest, Horizontal) { expectOffsetsAfterSelectors(false, nullptr); }
+TEST_F(ChapterVariationSelectorOffsetTest, Vertical) { expectOffsetsAfterSelectors(true, nullptr); }
+TEST_F(ChapterVariationSelectorOffsetTest, VerticalForcedUpright) {
+  expectOffsetsAfterSelectors(true, "text-orientation: upright");
+}
+
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");
   open("p", nullptr);
