@@ -194,7 +194,9 @@ bool ClipSelectionActivity::extractWords() {
 
         const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
         const int wordFont = TextBlock::renderFontId(renderer, block->wordFontId(i, fontId), fontId);
-        int width;
+        // Zero-width words are skipped before numbering, as the reader's saved-clipping lookup does.
+        int width = renderer.getTextAdvanceX(wordFont, block->laidOutWord(i), style, characterSpacing);
+        if (width <= 0) continue;
         int height;
         int yInLine;
         if (verticalCell > 0) {
@@ -203,8 +205,6 @@ bool ClipSelectionActivity::extractWords() {
           height = block->verticalExtent(renderer, lineFont, i, verticalCell);
           yInLine = block->wordYpos(i);
         } else {
-          width = renderer.getTextAdvanceX(wordFont, block->laidOutWord(i), style, characterSpacing);
-          if (width <= 0) continue;
           if (i + 1 < block->wordCount() && block->wordXpos(i + 1) > block->wordXpos(i)) {
             width = std::min(width, static_cast<int>(block->wordXpos(i + 1) - block->wordXpos(i)));
           }

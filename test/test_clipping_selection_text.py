@@ -96,10 +96,13 @@ struct Block {
   LaidOutText laidOutWord(uint16_t i) const { return {wordText(i), nullptr}; }
   EpdFontFamily::Style wordStyle(uint16_t i) const { return styles.empty() ? EpdFontFamily::REGULAR : styles[i]; }
   int wordXpos(uint16_t i) const { return positions.empty() ? 0 : positions[i]; }
-  bool vertical() const { return false; }
-  int wordYpos(uint16_t) const { return 0; }
-  int verticalCellWidth(const Renderer&, int) const { return 0; }
-  int verticalExtent(const Renderer&, int, uint16_t, int cell) const { return cell; }
+  bool isVertical = false;
+  int cell = 0;
+  std::vector<int> ypos, extents;
+  bool vertical() const { return isVertical; }
+  int wordYpos(uint16_t i) const { return ypos.empty() ? 0 : ypos[i]; }
+  int verticalCellWidth(const Renderer&, int) const { return cell; }
+  int verticalExtent(const Renderer&, int, uint16_t i, int c) const { return extents.empty() ? c : extents[i]; }
   Range wordSourceRange(uint16_t i) const {
     return prefixSpace && i == 0 ? Range{range.start, range.start + 1} : range;
   }
@@ -170,6 +173,7 @@ struct Renderer {
     *top = *right = *bottom = *left = 0;
   }
   int getTextAdvanceX(int, const char* text, EpdFontFamily::Style style, int8_t tracking = 0) const {
+    if (std::string_view(text) == "\xcc\x81") return 0;  // a lone combining mark has no width
     if (sdFont) {
       const uint8_t* p = reinterpret_cast<const uint8_t*>(text);
       while (const uint32_t cp = utf8NextCodepoint(&p)) {
@@ -588,6 +592,40 @@ int main() {
     activity.renderer.fills.clear();
     assert(!reader.drawClippingHighlights(*activity.pages[0], 0, 0, 0));
     assert(activity.renderer.fills.empty());
+  }
+  {
+    // A vertical column: e, a lone combining mark, then a long word ending the column. The mark
+    // is skipped before numbering on both sides, so the saved word index finds "next" again.
+    auto page = std::make_unique<Page>();
+    auto line = std::make_unique<PageLine>();
+    line->xPos = 100;
+    line->block.isVertical = true;
+    line->block.cell = 20;
+    line->block.packedText = std::string("e") + '\0' + "\xcc\x81" + '\0' + "next" + '\0';
+    line->block.ypos = {0, 8, 8};
+    line->block.extents = {8, 0, 40};
+    page->elements.push_back(std::move(line));
+    activity.pages.clear();
+    activity.pages.push_back(std::move(page));
+    assert(activity.extractWords());
+    assert(activity.wordCount == 2);
+    const auto& next = activity.words[1];
+    assert(std::string(next.text) == "next" && next.pageWordIndex == 1);
+    assert(next.x == 100 && next.y == 8 && next.width == 20 && next.height == 40);
+
+    EpubReaderActivity reader{activity.renderer};
+    savedClippings.clipping = Clipping{};
+    savedClippings.clipping.layoutSignature = readerRenderSpecSignature(SETTINGS.readerRenderSpec(480, 800));
+    savedClippings.clipping.startWordIndex = savedClippings.clipping.endWordIndex = next.pageWordIndex;
+    activity.renderer.fills.clear();
+    assert(reader.drawClippingHighlights(*activity.pages[0], 0, 0, 0));
+    assert(activity.renderer.fills.size() == 1);
+    assert(activity.renderer.fills[0].x == next.x && activity.renderer.fills[0].width == next.width);
+    assert(reader.clippingAtPoint(*activity.pages[0], 110, next.y) == 0);
+    assert(reader.clippingAtPoint(*activity.pages[0], 110, next.y + next.height - 1) == 0);
+    assert(reader.clippingAtPoint(*activity.pages[0], 110, next.y + next.height) == -1);
+    assert(reader.clippingAtPoint(*activity.pages[0], 110, 0) == -1);  // the e above it
+    savedClippings.clipping = Clipping{};
   }
   for (const auto& logical : {std::vector<std::string>{"אחד", "alpha", "beta", "שני"},
                               std::vector<std::string>{"واحد", "alpha", "beta", "اثنان"}}) {
