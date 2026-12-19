@@ -15,6 +15,7 @@ class LanguageSelectActivity final : public UiListActivity {
   explicit LanguageSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
 
   void onEnter() override;
+  void onExit() override;
 
  private:
   int listCount() const override { return totalItems; }
@@ -23,6 +24,8 @@ class LanguageSelectActivity final : public UiListActivity {
   // Keeps the chosen language if a font now draws it; otherwise restores
   // previousLang, or English when that one cannot be drawn either.
   void keepLanguageOrRevert(uint8_t previousLang);
+  // keepLanguageOrRevert's font choice alone: no lock, save or finish(); the caller holds the lock.
+  void settleLanguage(uint8_t previousLang);
   const char* headerTitle() const override;
 
   // Only the languages compiled into this build (custom_i18n_builtin_langs), not the whole enum.
@@ -34,4 +37,9 @@ class LanguageSelectActivity final : public UiListActivity {
   // selection, so buildScreen() never needs to see a different "Selected"
   // row within one visit.
   freeink::ui::ListItem rowItems[totalItems]{};
+
+  // The font prompt or download is open: a Home exit clears the stack without running the
+  // result handlers, so onExit settles the language in their place.
+  bool choicePending = false;
+  uint8_t languageBeforeChoice = 0;
 };

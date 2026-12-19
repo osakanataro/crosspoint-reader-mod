@@ -7,14 +7,16 @@ All POD fields are written in the ESP32 little-endian representation used by
 
 ## `book.bin`
 
-### Versions 11 to 13 (OST fork)
+### Versions 11 to 15 (OST fork)
 
-The OST fork writes version 13. Each step appends fields to the metadata block,
+The OST fork writes version 15. Each step appends fields to the metadata block,
 so the version 10 pattern below no longer parses these files:
 
 - 11: `pageProgressionRtl` (the spine's `page-progression-direction`).
 - 12: `coverItemHref` follows an SVG cover wrapper to the picture inside it.
 - 13: the title and author `file-as` sort forms.
+- 14: the same fields, renumbered above the old OST tree on the 2.1.0 port.
+- 15: `coverItemHref` falls back to a GIF when the guide or SVG wrapper holds no JPEG or PNG.
 
 ### Version 10
 
@@ -99,6 +101,12 @@ if (parsedSize != fileSize) {
 ```
 
 ## `section.bin`
+
+### Version 82 (OST fork)
+
+Same layout as version 81. Vertical pages now record the source text offset of
+their first character, and the bottom margin of a long vertical paragraph is
+kept on every column.
 
 ### Version 81 (OST fork)
 

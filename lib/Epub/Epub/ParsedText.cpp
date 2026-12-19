@@ -337,26 +337,95 @@ uint32_t ParsedText::sourceOffsetAfter(const uint32_t start, const uint32_t rend
   return end;
 }
 
+namespace {
+constexpr uint8_t ABSORBED_CHUNK_CAPACITY = 64;
+constexpr uint32_t ABSORBED_DELTA_MAX = std::numeric_limits<uint16_t>::max();
+}  // namespace
+
 bool ParsedText::recordAbsorbedSourceOffset(const uint32_t offset) {
-  if (!absorbedSourceTail || absorbedSourceTail->count == 64 || offset < absorbedSourceTail->base ||
-      offset - absorbedSourceTail->base > std::numeric_limits<uint16_t>::max()) {
-    // About 140 bytes per chunk on C3; sparse and paragraph-lived, with no large growth copy.
+  // Kept sorted across all chunks: a word's variation selectors are marked while it is read,
+  // its NFC positions only when it is added, so one word can bring a lower offset after a higher one.
+  const auto lastOf = [](const AbsorbedSourceChunk* c) { return c->base + c->deltas[c->count - 1]; };
+  // About 140 bytes per chunk on C3; sparse and paragraph-lived, with no large growth copy.
+  const auto newChunk = [this](const uint32_t base) {
     auto chunk = makeUniqueNoThrow<AbsorbedSourceChunk>();
     if (!chunk) {
       LOG_ERR("PTX", "OOM: NFC source offsets (%u bytes)", static_cast<unsigned>(sizeof(AbsorbedSourceChunk)));
       droppedWords = true;
-      return false;
-    }
-    chunk->base = offset;
-    auto* tail = chunk.get();
-    if (absorbedSourceTail) {
-      absorbedSourceTail->next = std::move(chunk);
     } else {
-      absorbedSourceHead = std::move(chunk);
+      chunk->base = base;
     }
-    absorbedSourceTail = tail;
+    return chunk;
+  };
+
+  // The chunk holding the first entry above offset (null: offset goes last), and the one before it.
+  AbsorbedSourceChunk* prev = nullptr;
+  AbsorbedSourceChunk* chunk = absorbedSourceHead.get();
+  if (absorbedSourceTail && lastOf(absorbedSourceTail) <= offset) {
+    prev = absorbedSourceTail;
+    chunk = nullptr;
+  } else {
+    while (chunk && lastOf(chunk) <= offset) {
+      prev = chunk;
+      chunk = chunk->next.get();
+    }
+    absorbedSourceCursor = nullptr;  // an entry lands behind lookups already made
   }
-  absorbedSourceTail->deltas[absorbedSourceTail->count++] = static_cast<uint16_t>(offset - absorbedSourceTail->base);
+
+  if (!chunk) {
+    if (prev && prev->count < ABSORBED_CHUNK_CAPACITY && offset - prev->base <= ABSORBED_DELTA_MAX) {
+      prev->deltas[prev->count++] = static_cast<uint16_t>(offset - prev->base);
+      return true;
+    }
+    auto added = newChunk(offset);
+    if (!added) return false;
+    added->count = 1;
+    absorbedSourceTail = added.get();
+    (prev ? prev->next : absorbedSourceHead) = std::move(added);
+    return true;
+  }
+
+  if (chunk->count == ABSORBED_CHUNK_CAPACITY) {
+    // Split off the upper half; offset then belongs to whichever half covers it.
+    constexpr uint8_t half = ABSORBED_CHUNK_CAPACITY / 2;
+    auto upper = newChunk(chunk->base + chunk->deltas[half]);
+    if (!upper) return false;
+    for (uint8_t k = half; k < ABSORBED_CHUNK_CAPACITY; ++k) {
+      upper->deltas[k - half] = static_cast<uint16_t>(chunk->deltas[k] - chunk->deltas[half]);
+    }
+    upper->count = half;
+    upper->begin = static_cast<uint8_t>(chunk->begin > half ? chunk->begin - half : 0);
+    chunk->count = half;
+    chunk->begin = std::min(chunk->begin, half);
+    upper->next = std::move(chunk->next);
+    if (absorbedSourceTail == chunk) absorbedSourceTail = upper.get();
+    chunk->next = std::move(upper);
+    if (lastOf(chunk) <= offset) {
+      prev = chunk;
+      chunk = chunk->next.get();
+    }
+  }
+
+  if (offset < chunk->base) {
+    const uint32_t shift = chunk->base - offset;
+    if (chunk->deltas[chunk->count - 1] + shift > ABSORBED_DELTA_MAX) {
+      // Too far below this chunk to rebase it: a chunk of its own in front.
+      auto added = newChunk(offset);
+      if (!added) return false;
+      added->count = 1;
+      auto& link = prev ? prev->next : absorbedSourceHead;
+      added->next = std::move(link);
+      link = std::move(added);
+      return true;
+    }
+    for (uint8_t k = 0; k < chunk->count; ++k) chunk->deltas[k] = static_cast<uint16_t>(chunk->deltas[k] + shift);
+    chunk->base = offset;
+  }
+  const auto delta = static_cast<uint16_t>(offset - chunk->base);
+  uint16_t* const at = std::upper_bound(chunk->deltas + chunk->begin, chunk->deltas + chunk->count, delta);
+  std::copy_backward(at, chunk->deltas + chunk->count, chunk->deltas + chunk->count + 1);
+  *at = delta;
+  chunk->count++;
   return true;
 }
 

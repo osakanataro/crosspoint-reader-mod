@@ -1511,6 +1511,129 @@ TEST_F(ChapterBlockDecorationTest, IndicFirstLetterRuleKeepsQuoteAndClusterInWor
   EXPECT_EQ(opening.wordSourceRange(0).start, before.wordSourceRange(before.wordCount() - 1).end);
 }
 
+// A dropped variation selector still counts in the source offsets: the character after it
+// starts one place later, so a page found by that character's offset lands on it.
+class ChapterVariationSelectorOffsetTest : public ChapterBlockDecorationTest {
+ protected:
+  void expectOffsetsAfterSelectors(const bool vertical, const char* style) {
+    parser.isVertical = vertical;
+    open("body", nullptr);
+    open("p", style);
+    // 葛 IVS 次 ☆ VS15 郎, then a plain 字 to show the offsets stay one apart without selectors.
+    text("\xe8\x91\x9b\xf3\xa0\x84\x80\xe6\xac\xa1\xe2\x98\x86\xef\xb8\x8e\xe9\x83\x8e\xe5\xad\x97");
+    // Read the tokens before layout: vertical columns carry their offsets to the page table.
+    parser.flushPartWordBuffer();
+    std::vector<std::pair<std::string, uint32_t>> tokens;
+    const auto& block = *parser.currentTextBlock;
+    for (size_t i = 0; i < block.size(); ++i) {
+      tokens.emplace_back(std::string(block.wordAt(i)), block.visibleOffsetAt(i));
+    }
+    close("p");
+    const std::vector<std::pair<std::string, uint32_t>> expected = {
+        {"\xe8\x91\x9b", 0}, {"\xe6\xac\xa1", 2}, {"\xe2\x98\x86", 3}, {"\xe9\x83\x8e", 5}, {"\xe5\xad\x97", 6}};
+    EXPECT_EQ(tokens, expected);
+  }
+};
+
+TEST_F(ChapterVariationSelectorOffsetTest, Horizontal) { expectOffsetsAfterSelectors(false, nullptr); }
+TEST_F(ChapterVariationSelectorOffsetTest, Vertical) { expectOffsetsAfterSelectors(true, nullptr); }
+TEST_F(ChapterVariationSelectorOffsetTest, VerticalForcedUpright) {
+  expectOffsetsAfterSelectors(true, "text-orientation: upright");
+}
+
+TEST_F(ChapterVariationSelectorOffsetTest, CompositionAndSelectorInOneWord) {
+  // e + U+0301 composes (position 1 recorded when the word is added) after the selector at 3
+  // was recorded while reading: 次 must still land on 4.
+  open("body", nullptr);
+  open("p", nullptr);
+  text("e\xcc\x81\xe8\x91\x9b\xf3\xa0\x84\x80\xe6\xac\xa1");
+  parser.flushPartWordBuffer();
+  const auto& block = *parser.currentTextBlock;
+  ASSERT_GE(block.size(), 1u);
+  EXPECT_EQ(block.visibleOffsetAt(block.size() - 1), 4u);
+  EXPECT_EQ(block.sourceOffsetAfter(0, 2), 4u);  // é (two source characters) and 葛 + selector
+  close("p");
+}
+
+TEST_F(ChapterVariationSelectorOffsetTest, AbsorbedOffsetsStaySortedAcrossChunks) {
+  open("body", nullptr);
+  open("p", nullptr);
+  auto& block = *parser.currentTextBlock;
+  std::vector<uint32_t> absorbed;
+  const auto record = [&](const uint32_t offset) {
+    ASSERT_TRUE(block.recordAbsorbedSourceOffset(offset));
+    absorbed.insert(std::upper_bound(absorbed.begin(), absorbed.end(), offset), offset);
+  };
+  const auto expectMatchesReference = [&]() {
+    for (uint32_t start = 0; start < 260; ++start) {
+      for (uint32_t length = 1; length <= 4; ++length) {
+        uint32_t end = start + length;
+        for (const uint32_t a : absorbed) {
+          if (a <= start) continue;
+          if (a > end) break;
+          ++end;
+        }
+        ASSERT_EQ(block.sourceOffsetAfter(start, length), end) << "start " << start << " length " << length;
+      }
+    }
+  };
+  for (uint32_t offset = 101; offset < 101 + 2 * 64; offset += 2) record(offset);  // one full chunk
+  expectMatchesReference();
+  record(150);  // into the full chunk: it splits
+  record(10);   // below every chunk
+  record(240);  // past the end
+  record(102);  // into the lower half after the split
+  expectMatchesReference();
+  close("p");
+}
+
+TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
+  parser.isVertical = true;
+  open("body", nullptr);
+  open("p", nullptr);
+  text("\xe4\xb8\x80 character");
+  close("p");
+  open("p", nullptr);
+  text("\xe4\xba\x8c");
+  open("span", "text-combine-upright: all");
+  text("A");
+  close("span");
+  close("p");
+  open("p", nullptr);
+  text("\xe4\xb8\x89 i");
+  close("p");
+  open("p", nullptr);
+  text("\xe5\x9b\x9b");
+  open("span", "text-orientation: sideways");
+  text(
+      "\xe3\x80\x8c"
+      "ab");
+  close("span");
+  close("p");
+  open("p", nullptr);
+  text("\xe4\xba\x94\xef\xbc\x81");
+  close("p");
+  std::vector<std::tuple<std::string, int, int>> ends;
+  for (const auto* element : elementsWithTag(TAG_PageLine)) {
+    const auto& block = *static_cast<const PageLine*>(element)->getBlock();
+    if (!block.vertical() || block.wordCount() == 0) continue;
+    const uint16_t last = block.wordCount() - 1;
+    // Against cells narrower and wider than the stub's 8 px letter, so either rounding shows.
+    ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, 0, last, 6),
+                      block.verticalExtent(renderer, 0, last, 20));
+  }
+  // As the layout stacked them: a sideways run its own length, short or long, even one opening
+  // on a bracket; an upright mark its advance; a letter combined upright one cell.
+  const std::vector<std::tuple<std::string, int, int>> expected = {{"character", 72, 72},
+                                                                   {"A", 6, 20},
+                                                                   {"i", 8, 8},
+                                                                   {"\xe3\x80\x8c"
+                                                                    "ab",
+                                                                    24, 24},
+                                                                   {"\xef\xbc\x81", 8, 8}};
+  EXPECT_EQ(ends, expected);
+}
+
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");
   open("p", nullptr);

@@ -1110,7 +1110,8 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     // paragraph is discarded the way CSS collapsing discards it.
     if (partWordBufferIndex > 0) {
       if (pendingVerticalWhitespace && currentTextBlock && !currentTextBlock->isEmpty()) {
-        currentTextBlock->addVerticalToken(" ", fontStyle, VerticalTextUtils::VerticalBehavior::Sideways);
+        currentTextBlock->addVerticalToken(" ", fontStyle, VerticalTextUtils::VerticalBehavior::Sideways,
+                                           partWordVisibleOffset);
       }
       pendingVerticalWhitespace = false;
     }
@@ -1254,6 +1255,15 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
 
   const auto* p = reinterpret_cast<const unsigned char*>(partWordBuffer);
   const auto* end = p + partWordBufferIndex;
+  // Each token records the source offset of its first character, as the horizontal path
+  // does per word, so a page can be found again after a relayout. Stepping through
+  // sourceOffsetAfter skips the variation selectors characterData dropped from the buffer.
+  uint32_t tokenOffset = partWordVisibleOffset;
+  const auto takeOffset = [this, &tokenOffset](const uint32_t characters) {
+    const uint32_t start = tokenOffset;
+    tokenOffset = currentTextBlock->sourceOffsetAfter(start, characters);
+    return start;
+  };
   while (p < end) {
     const unsigned char* cpStart = p;
     const uint32_t cp = utf8NextCodepoint(&p);
@@ -1267,11 +1277,12 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
       if (formCp != 0 && fontHasVerticalForm(formCp)) {
         std::string token;
         utf8AppendCodepoint(formCp, token);
-        currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalTextUtils::VerticalBehavior::Upright);
+        currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalTextUtils::VerticalBehavior::Upright,
+                                           takeOffset(1));
         continue;
       }
       currentTextBlock->addVerticalToken(std::string(reinterpret_cast<const char*>(cpStart), p - cpStart), fontStyle,
-                                         VerticalTextUtils::VerticalBehavior::Upright);
+                                         VerticalTextUtils::VerticalBehavior::Upright, takeOffset(1));
       continue;
     }
 
@@ -1326,12 +1337,14 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
     const auto behavior =
         tateChuYoko ? VerticalTextUtils::VerticalBehavior::TateChuYoko : VerticalTextUtils::VerticalBehavior::Sideways;
 
+    // The run is ASCII: one codepoint per byte.
+    const uint32_t runOffset = takeOffset(static_cast<uint32_t>(runChars));
     if (behavior == VerticalTextUtils::VerticalBehavior::Sideways) {
-      addSidewaysToken(std::move(token), fontStyle);
+      addSidewaysToken(std::move(token), fontStyle, runOffset);
       continue;
     }
 
-    currentTextBlock->addVerticalToken(std::move(token), fontStyle, behavior);
+    currentTextBlock->addVerticalToken(std::move(token), fontStyle, behavior, runOffset);
   }
 
   applyEmphasis();
@@ -1347,10 +1360,11 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
 // ordinary words are unchanged. The pieces are cut at byte boundaries, which for a Latin
 // run is the same thing as character boundaries; a forced-sideways run of CJK text (see
 // flushForcedOrientation) is cut at the character instead.
-void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFamily::Style fontStyle) {
+void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFamily::Style fontStyle,
+                                             uint32_t visibleOffset) {
   constexpr auto kSideways = VerticalTextUtils::VerticalBehavior::Sideways;
   if (viewportHeight <= 0 || renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) <= viewportHeight) {
-    currentTextBlock->addVerticalToken(std::move(token), fontStyle, kSideways);
+    currentTextBlock->addVerticalToken(std::move(token), fontStyle, kSideways, visibleOffset);
     return;
   }
   const auto nextCharEnd = [&token](const size_t from) {
@@ -1374,7 +1388,13 @@ void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFam
     }
     // A single character wider than the column would loop forever; emit it anyway.
     if (lastFitting == pieceStart) lastFitting = nextCharEnd(pieceStart);
-    currentTextBlock->addVerticalToken(token.substr(pieceStart, lastFitting - pieceStart), fontStyle, kSideways);
+    currentTextBlock->addVerticalToken(token.substr(pieceStart, lastFitting - pieceStart), fontStyle, kSideways,
+                                       visibleOffset);
+    uint32_t pieceChars = 0;
+    for (size_t i = pieceStart; i < lastFitting; i++) {
+      if ((static_cast<unsigned char>(token[i]) & 0xC0) != 0x80) pieceChars++;
+    }
+    visibleOffset = currentTextBlock->sourceOffsetAfter(visibleOffset, pieceChars);
     pieceStart = lastFitting;
   }
 }
@@ -1423,24 +1443,28 @@ bool ChapterHtmlSlimParser::flushForcedOrientation(const EpdFontFamily::Style fo
     if (isNaturalTateChuYoko(run)) return false;
     const int cell = verticalCellWidthMemo > 0 ? verticalCellWidthMemo : renderer.getCjkCellWidth(fontId);
     if (renderer.getTextAdvanceX(fontId, run.c_str(), fontStyle) > cell * 3 / 2) return false;
-    currentTextBlock->addVerticalToken(std::move(run), flipped, VerticalBehavior::TateChuYoko);
+    currentTextBlock->addVerticalToken(std::move(run), flipped, VerticalBehavior::TateChuYoko, partWordVisibleOffset);
     return true;
   }
 
   const bool upright = orientation == CssTextOrientation::Upright;
   std::string run;  // sideways: consecutive characters that turn anyway, kept as one token
+  uint32_t runOffset = 0;
+  uint32_t charOffset = partWordVisibleOffset;
   const auto flushRun = [&]() {
     if (run.empty()) return;
     // A lone digit pair or !? would be set upright by the draw-time classifier; flag it so
     // it turns with the rest of the span.
     const EpdFontFamily::Style style = isNaturalTateChuYoko(run) ? flipped : fontStyle;
-    addSidewaysToken(std::move(run), style);
+    addSidewaysToken(std::move(run), style, runOffset);
     run.clear();
   };
   while (p < end) {
     const unsigned char* cpStart = p;
     const uint32_t cp = utf8NextCodepoint(&p);
     if (cp == 0) break;
+    const uint32_t offset = charOffset;
+    charOffset = currentTextBlock->sourceOffsetAfter(charOffset, 1);
     const VerticalTextUtils::PunctuationOffset* punct = VerticalTextUtils::getVerticalPunctuationOffset(cp);
     const bool uprightByDefault = isUprightByDefault(cp);
     // Brackets and long marks are upright tokens that the draw side turns anyway.
@@ -1453,20 +1477,23 @@ bool ChapterHtmlSlimParser::flushForcedOrientation(const EpdFontFamily::Style fo
           token.clear();
           utf8AppendCodepoint(formCp, token);
         }
-        currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalBehavior::Upright);
+        currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalBehavior::Upright, offset);
       } else if (cp == ' ') {
-        currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalBehavior::Sideways);
+        currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalBehavior::Sideways, offset);
       } else {
-        currentTextBlock->addVerticalToken(std::move(token), flipped, VerticalBehavior::TateChuYoko);
+        // A digit is already set upright in its cell by the draw side; the flag would turn it.
+        const EpdFontFamily::Style style = isNaturalTateChuYoko(token) ? fontStyle : flipped;
+        currentTextBlock->addVerticalToken(std::move(token), style, VerticalBehavior::TateChuYoko, offset);
       }
       continue;
     }
     if (turnsByDefault) {
+      if (run.empty()) runOffset = offset;
       run += token;
       continue;
     }
     flushRun();
-    currentTextBlock->addVerticalToken(std::move(token), flipped, VerticalBehavior::Sideways);
+    currentTextBlock->addVerticalToken(std::move(token), flipped, VerticalBehavior::Sideways, offset);
   }
   flushRun();
   return true;
@@ -3602,14 +3629,20 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
     //    0x80..0xBF), which the Adobe-Japan1 / Hanyo-Denshi collections use to pick a kanji
     //    variant. The bitmap fonts have one glyph per codepoint, so the base character is
     //    drawn and the selector dropped.
-    if (s[i] == static_cast<XML_Char>(0xEF) && i + 2 < len && s[i + 1] == static_cast<XML_Char>(0xB8) &&
-        (static_cast<unsigned char>(s[i + 2]) & 0xF0) == 0x80) {
-      i += 2;
-      continue;
-    }
-    if (s[i] == static_cast<XML_Char>(0xF3) && i + 3 < len && s[i + 1] == static_cast<XML_Char>(0xA0) &&
-        static_cast<unsigned char>(s[i + 2]) >= 0x84 && static_cast<unsigned char>(s[i + 2]) <= 0x87) {
-      i += 3;
+    //    The source offsets still count a dropped selector, so its position is marked for the
+    //    offsets of the characters after it.
+    const bool textSelector = s[i] == static_cast<XML_Char>(0xEF) && i + 2 < len &&
+                              s[i + 1] == static_cast<XML_Char>(0xB8) &&
+                              (static_cast<unsigned char>(s[i + 2]) & 0xF0) == 0x80;
+    const bool ideographicSelector = !textSelector && s[i] == static_cast<XML_Char>(0xF3) && i + 3 < len &&
+                                     s[i + 1] == static_cast<XML_Char>(0xA0) &&
+                                     static_cast<unsigned char>(s[i + 2]) >= 0x84 &&
+                                     static_cast<unsigned char>(s[i + 2]) <= 0x87;
+    if (textSelector || ideographicSelector) {
+      if (countVisibleOffsets && self->currentTextBlock) {
+        self->currentTextBlock->recordAbsorbedSourceOffset(codepointOffset);
+      }
+      i += textSelector ? 2 : 3;
       continue;
     }
 
@@ -3624,13 +3657,16 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
       if (safeLen < self->partWordBufferIndex && safeLen > 0) {
         // Incomplete UTF-8 sequence at the end — save it before flushing
         int overflow = self->partWordBufferIndex - safeLen;
-        uint32_t overflowVisibleOffset = self->partWordVisibleOffset;
+        uint32_t safeChars = 0;
         const unsigned char* offsetPtr = reinterpret_cast<const unsigned char*>(self->partWordBuffer);
         const unsigned char* const safeEnd = offsetPtr + safeLen;
         while (offsetPtr < safeEnd) {
           utf8NextCodepoint(&offsetPtr);
-          overflowVisibleOffset++;
+          safeChars++;
         }
+        const uint32_t overflowVisibleOffset =
+            self->currentTextBlock ? self->currentTextBlock->sourceOffsetAfter(self->partWordVisibleOffset, safeChars)
+                                   : self->partWordVisibleOffset + safeChars;
         char saved[4];
         for (int j = 0; j < overflow; j++) {
           saved[j] = self->partWordBuffer[safeLen + j];
@@ -3687,8 +3723,11 @@ void ChapterHtmlSlimParser::maybeSoftFlushTextBlock() {
     // put its first columns on the page its own break-before was meant to end.
     applyPendingPageBreak();
     if (stopRequested) return;
-    const int verticalInset =
-        currentTextBlock->getBlockStyle().topInset() + currentTextBlock->getBlockStyle().bottomInset();
+    // The element's bottom margin joins the block only when it closes (endElement). Columns
+    // laid out now must already leave it, or a long paragraph changes height partway.
+    BlockStyle columnStyle = currentTextBlock->getBlockStyle();
+    if (!blockStyleStack.empty()) columnStyle = columnStyle.addBottom(blockStyleStack.back());
+    const int verticalInset = columnStyle.topInset() + columnStyle.bottomInset();
     const uint16_t effectiveHeight =
         (verticalInset < viewportHeight) ? static_cast<uint16_t>(viewportHeight - verticalInset) : viewportHeight;
     currentTextBlock->layoutVerticalColumns(

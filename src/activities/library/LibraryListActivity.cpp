@@ -678,6 +678,13 @@ void LibraryListActivity::applyFilter() {
     author.clear();
     if (index.readAuthor(record, author) && library::matchesQuery(library::fold(author), needle)) {
       matches[matchCount++] = static_cast<uint16_t>(row);
+      continue;
+    }
+    // A book with a title reading stores the reading as its fold, so the title as shown is
+    // matched here: "harry" finds "Harry 漢字" read as はりーかんじ.
+    author.clear();
+    if (index.readTitle(record, author) && library::matchesQuery(library::fold(author), needle)) {
+      matches[matchCount++] = static_cast<uint16_t>(row);
     }
   }
   filtered = std::move(matches);

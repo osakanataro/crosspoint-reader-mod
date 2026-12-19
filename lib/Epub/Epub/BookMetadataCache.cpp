@@ -19,7 +19,8 @@ namespace {
 // v14 (OST): BookMetadata gains pageProgressionRtl (spine page-progression-direction) for
 //      tategaki auto-detect; coverItemHref follows an SVG wrapper to the picture inside it;
 //      title and author file-as sort forms (Library reading order)
-constexpr uint8_t BOOK_CACHE_VERSION = 14;  // above both upstream (11) and the old OST tree (13)
+// v15 (OST): coverItemHref falls back to a GIF in the guide or SVG wrapper
+constexpr uint8_t BOOK_CACHE_VERSION = 15;  // above both upstream (11) and the old OST tree (13)
 constexpr char bookBinFile[] = "/book.bin";
 constexpr char tmpSpineBinFile[] = "/spine.bin.tmp";
 constexpr char tmpTocBinFile[] = "/toc.bin.tmp";

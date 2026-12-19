@@ -186,6 +186,7 @@ bool ClipSelectionActivity::extractWords() {
       size_t rtlWordCount = 0;
       const int lineFont = TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId);
       const int rubyShift = block->getRubyShift(renderer.getFontAscenderSize(lineFont));
+      const int verticalCell = block->vertical() ? block->verticalCellWidth(renderer, lineFont) : 0;
       for (uint16_t i = 0; i < block->wordCount(); ++i) {
         if (block->wordStartsParagraph(i)) paragraphStartPending = true;
         const char* text = block->wordText(i);
@@ -193,10 +194,22 @@ bool ClipSelectionActivity::extractWords() {
 
         const auto style = static_cast<EpdFontFamily::Style>(block->wordStyle(i) & ~EpdFontFamily::UNDERLINE);
         const int wordFont = TextBlock::renderFontId(renderer, block->wordFontId(i, fontId), fontId);
+        // Zero-width words are skipped before numbering, as the reader's saved-clipping lookup does.
         int width = renderer.getTextAdvanceX(wordFont, block->laidOutWord(i), style, characterSpacing);
         if (width <= 0) continue;
-        if (i + 1 < block->wordCount() && block->wordXpos(i + 1) > block->wordXpos(i)) {
-          width = std::min(width, static_cast<int>(block->wordXpos(i + 1) - block->wordXpos(i)));
+        int height;
+        int yInLine;
+        if (verticalCell > 0) {
+          // A vertical column (one row here): each word is one cell wide at its place down it.
+          width = verticalCell;
+          height = block->verticalExtent(renderer, lineFont, i, verticalCell);
+          yInLine = block->wordYpos(i);
+        } else {
+          if (i + 1 < block->wordCount() && block->wordXpos(i + 1) > block->wordXpos(i)) {
+            width = std::min(width, static_cast<int>(block->wordXpos(i + 1) - block->wordXpos(i)));
+          }
+          height = renderer.getLineHeight(wordFont);
+          yInLine = rubyShift + block->wordYOffset(renderer, fontId, i);
         }
 
         if (!isRtl && wordCount == capacity) break;
@@ -204,9 +217,9 @@ bool ClipSelectionActivity::extractWords() {
         WordBox& word = isRtl ? words[lineStart + (rtlWordCount < remaining ? rtlWordCount : rtlWordCount % remaining)]
                               : words[wordCount++];
         word.x = static_cast<int16_t>(marginLeft + line.xPos + block->wordXpos(i));
-        word.y = static_cast<int16_t>(marginTop + line.yPos + rubyShift + block->wordYOffset(renderer, fontId, i));
+        word.y = static_cast<int16_t>(marginTop + line.yPos + yInLine);
         word.width = static_cast<int16_t>(width);
-        word.height = static_cast<int16_t>(renderer.getLineHeight(wordFont));
+        word.height = static_cast<int16_t>(height);
         word.row = rowCount;
         word.pageOffset = static_cast<uint8_t>(pageOffset);
         word.pageWordIndex = pageWordIndex++;
@@ -216,6 +229,7 @@ bool ClipSelectionActivity::extractWords() {
         word.paragraphStart = false;
         word.isRtl = isRtl;
         word.discretionaryHyphen = block->wordHasDiscretionaryHyphen(i);
+        word.vertical = verticalCell > 0;
         if (isRtl) ++rtlWordCount;
       }
       if (isRtl) {
@@ -250,12 +264,13 @@ bool ClipSelectionActivity::extractWords() {
   return true;
 }
 
-int ClipSelectionActivity::closestInRow(const uint16_t row, const int centerX) const {
+int ClipSelectionActivity::closestInRow(const uint16_t row, const int center, const bool alongY) const {
   int best = -1;
   int bestDistance = INT_MAX;
   for (int i = 0; i < static_cast<int>(wordCount); ++i) {
     if (words[i].row != row) continue;
-    const int distance = std::abs(words[i].x + words[i].width / 2 - centerX);
+    const int mid = alongY ? words[i].y + words[i].height / 2 : words[i].x + words[i].width / 2;
+    const int distance = std::abs(mid - center);
     if (distance < bestDistance) {
       bestDistance = distance;
       best = i;
@@ -336,10 +351,34 @@ bool ClipSelectionActivity::isWithinCurrentPageEndDwellSlop(const int x, const i
 void ClipSelectionActivity::moveVertical(const int direction) {
   const int targetRow = static_cast<int>(words[selected].row) + direction;
   if (targetRow < 0 || targetRow >= rowCount) return;
-  const int next = closestInRow(static_cast<uint16_t>(targetRow), words[selected].x + words[selected].width / 2);
+  const WordBox& word = words[selected];
+  const int next = word.vertical ? closestInRow(static_cast<uint16_t>(targetRow), word.y + word.height / 2, true)
+                                 : closestInRow(static_cast<uint16_t>(targetRow), word.x + word.width / 2);
   if (next >= 0 && next != selected) {
     selectIndex(next);
   }
+}
+
+// One character up or down a vertical column; past either end, on to the neighbouring column in
+// reading order. Goes by position, so it does not depend on how the column's words are stored.
+void ClipSelectionActivity::moveAlongColumn(const int direction) {
+  const WordBox& current = words[selected];
+  int best = -1;
+  for (int i = 0; i < static_cast<int>(wordCount); ++i) {
+    if (words[i].row != current.row || i == selected) continue;
+    const int dy = words[i].y - current.y;
+    if (direction > 0 ? dy <= 0 : dy >= 0) continue;
+    if (best < 0 || std::abs(dy) < std::abs(words[best].y - current.y)) best = i;
+  }
+  if (best < 0) {
+    const int targetRow = static_cast<int>(current.row) + direction;
+    if (targetRow < 0 || targetRow >= rowCount) return;
+    for (int i = 0; i < static_cast<int>(wordCount); ++i) {
+      if (words[i].row != targetRow) continue;
+      if (best < 0 || (direction > 0 ? words[i].y < words[best].y : words[i].y > words[best].y)) best = i;
+    }
+  }
+  if (best >= 0) selectIndex(best);
 }
 
 void ClipSelectionActivity::selectIndex(const int index) {
@@ -632,6 +671,20 @@ bool ClipSelectionActivity::handleButtons(const uint8_t buttons) {
   if (buttons & Input::INPUT_CONFIRM) {
     confirmSelection(isLookup() ? ClippingResult::Action::Lookup : ClippingResult::Action::Clip);
     return true;
+  }
+
+  if (words[selected].vertical) {
+    // Columns run right to left, so the next column in reading order is the one to the left.
+    if (buttons & Input::INPUT_LEFT) {
+      moveVertical(1);
+    } else if (buttons & Input::INPUT_RIGHT) {
+      moveVertical(-1);
+    } else if (buttons & Input::INPUT_UP) {
+      moveAlongColumn(-1);
+    } else if (buttons & Input::INPUT_DOWN) {
+      moveAlongColumn(1);
+    }
+    return false;
   }
 
   const int next =

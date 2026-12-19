@@ -80,7 +80,8 @@ class ParsedText {
   std::vector<uint16_t> wordVisibleOffsetDeltas;
   uint32_t visibleOffsetBase = 0;
   std::vector<VisibleOffsetRebase> visibleOffsetRebases;
-  // Sparse NFC source positions, in small nothrow chunks rather than a large contiguous array.
+  // Sparse source positions with no character of their own (absorbed by NFC, or a dropped
+  // variation selector), in small nothrow chunks rather than a large contiguous array.
   struct AbsorbedSourceChunk {
     std::unique_ptr<AbsorbedSourceChunk> next;
     uint32_t base = 0;
@@ -136,8 +137,6 @@ class ParsedText {
   bool storeWord(std::string_view text, WordStore::StoredWord& out);
   uint32_t visibleOffsetBaseAt(size_t wordIndex) const;
   uint32_t visibleOffsetAt(size_t wordIndex) const;
-  uint32_t sourceOffsetAfter(uint32_t start, uint32_t renderedLength) const;
-  bool recordAbsorbedSourceOffset(uint32_t offset);
   void retireAbsorbedSourceOffsets(uint32_t remainingStart);
   void pushVisibleOffset(uint32_t offset);
   void insertVisibleOffset(size_t wordIndex, uint32_t offset);
@@ -166,6 +165,12 @@ class ParsedText {
   std::vector<uint16_t> calculateWordWidths(const GfxRenderer& renderer, int fontId);
 
  public:
+  // Source offset reached after renderedLength characters from start, stepping over the
+  // positions recordAbsorbedSourceOffset marked.
+  uint32_t sourceOffsetAfter(uint32_t start, uint32_t renderedLength) const;
+  // Marks a source position whose character is not in the words (see AbsorbedSourceChunk).
+  bool recordAbsorbedSourceOffset(uint32_t offset);
+
   explicit ParsedText(const bool hyphenationEnabled = false, const bool focusReadingEnabled = false,
                       const BlockStyle& blockStyle = BlockStyle(), const uint8_t paragraphIndentSpaces = 2,
                       const bool verticalMode = false)
@@ -191,7 +196,7 @@ class ParsedText {
   // plus its orientation class. Bypasses the horizontal focus/bidi machinery -- vertical
   // layout stacks tokens down a column and composes columns right-to-left.
   void addVerticalToken(std::string_view token, EpdFontFamily::Style fontStyle, VerticalTextUtils::VerticalBehavior vb,
-                        uint32_t visibleTextOffset = 0);
+                        uint32_t visibleTextOffset);
   // Reserve the per-token parallel arrays for `additionalTokens` more pushes. Callers that
   // append a burst of tokens (a CJK-split word, a buffer of vertical cells) should call this
   // first so the arrays grow once instead of doubling repeatedly mid-burst.

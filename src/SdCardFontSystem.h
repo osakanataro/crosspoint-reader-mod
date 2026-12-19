@@ -97,6 +97,8 @@ class SdCardFontSystem {
 
   /// True when the UI shows English because no font can draw the saved language.
   bool uiLanguageUnavailable() const { return uiLanguageUnavailable_; }
+  // The SD family loaded only for the UI language; empty when none is.
+  const std::string& uiFamilyName() const { return uiFamily_; }
 
   /// When the reader uses a built-in font that cannot draw the saved language
   /// and an SD family was loaded for the UI instead, make that family the

@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <WiFi.h>
 
 #include <algorithm>
 #include <iterator>
@@ -12,6 +13,7 @@
 #include "I18nKeys.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
+#include "SilentRestart.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 
@@ -71,16 +73,28 @@ void LanguageSelectActivity::activateIndex(const int index) {
   }
   // No font on the card draws the chosen language. Offer the font download;
   // the choice is kept only if a font for it arrives.
+  choicePending = true;
+  languageBeforeChoice = previousLang;
   startActivityForResult(std::make_unique<ConfirmationActivity>(renderer, mappedInput, tr(STR_UI_FONT_MISSING),
                                                                 tr(STR_UI_FONT_MISSING_DOWNLOAD)),
                          [this, previousLang](const ActivityResult& result) {
                            if (result.isCancelled) {
+                             choicePending = false;
                              keepLanguageOrRevert(previousLang);
                              return;
                            }
-                           startActivityForResult(
-                               std::make_unique<FontDownloadActivity>(renderer, mappedInput),
-                               [this, previousLang](const ActivityResult&) { keepLanguageOrRevert(previousLang); });
+                           // The download screen restarts the device to recover the heap Wi-Fi
+                           // fragmented. Save the language first, then restart here.
+                           startActivityForResult(std::make_unique<FontDownloadActivity>(renderer, mappedInput, false),
+                                                  [this, previousLang](const ActivityResult&) {
+                                                    choicePending = false;
+                                                    keepLanguageOrRevert(previousLang);
+                                                    if (WiFi.getMode() != WIFI_MODE_NULL) {
+                                                      // The restart draws a popup.
+                                                      RenderLock lock(*this);
+                                                      silentRestart();
+                                                    }
+                                                  });
                          });
 }
 
@@ -88,21 +102,36 @@ void LanguageSelectActivity::keepLanguageOrRevert(const uint8_t previousLang) {
   {
     // A downloaded family may draw the chosen language; reverting may free one.
     RenderLock lock(*this);
-    sdFontSystem.applyUiLanguage(renderer);
-    if (sdFontSystem.uiLanguageUnavailable()) {
-      SETTINGS.language = previousLang;
-      sdFontSystem.applyUiLanguage(renderer);
-      // The previous language may have lost its font too (it was removed from the card).
-      if (sdFontSystem.uiLanguageUnavailable()) {
-        SETTINGS.language = static_cast<uint8_t>(Language::EN);
-        sdFontSystem.applyUiLanguage(renderer);
-      }
-    } else {
-      sdFontSystem.adoptUiFamilyForReader(renderer);
-    }
+    settleLanguage(previousLang);
   }
   SETTINGS.saveToFile();
   finish();
+}
+
+void LanguageSelectActivity::settleLanguage(const uint8_t previousLang) {
+  sdFontSystem.applyUiLanguage(renderer);
+  if (sdFontSystem.uiLanguageUnavailable()) {
+    SETTINGS.language = previousLang;
+    sdFontSystem.applyUiLanguage(renderer);
+    // The previous language may have lost its font too (it was removed from the card).
+    if (sdFontSystem.uiLanguageUnavailable()) {
+      SETTINGS.language = static_cast<uint8_t>(Language::EN);
+      sdFontSystem.applyUiLanguage(renderer);
+    }
+  } else {
+    sdFontSystem.adoptUiFamilyForReader(renderer);
+  }
+}
+
+void LanguageSelectActivity::onExit() {
+  if (choicePending) {
+    // Left through Home before the choice settled. ActivityManager holds the render lock here.
+    choicePending = false;
+    settleLanguage(languageBeforeChoice);
+    SETTINGS.saveToFile();
+    if (WiFi.getMode() != WIFI_MODE_NULL) silentRestart();
+  }
+  UiListActivity::onExit();
 }
 
 void LanguageSelectActivity::buildScreen(UiScreen& screen) {

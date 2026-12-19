@@ -199,6 +199,12 @@ class TextBlock final : public Block {
   int16_t wordXpos(const uint16_t i) const { return xposArr[i]; }
   int16_t wordYpos(const uint16_t i) const { return isVertical ? yposArr[i] : 0; }
   bool vertical() const { return isVertical; }
+  // Vertical blocks: the full-width cell the column was laid out with (fontId as render() resolves it).
+  int verticalCellWidth(const GfxRenderer& renderer, int fontId) const;
+  // Vertical blocks: how far word i runs down the column.
+  int verticalExtent(const GfxRenderer& renderer, int fontId, uint16_t i, int cellWidth) const;
+  // Vertical blocks: the height layoutVerticalColumns stacked word i with, before character spacing.
+  int stackedAdvance(const GfxRenderer& renderer, int fontId, uint16_t i, int cellWidth) const;
   // Vertical blocks never hyphenate, so there the style byte's high bit is VERTICAL_FLIP
   // (which shares SMALL_CAPS's value) rather than the hyphen flag.
   EpdFontFamily::Style wordStyle(const uint16_t i) const {
