@@ -1602,6 +1602,17 @@ TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
   open("p", nullptr);
   text("\xe4\xb8\x89 i");
   close("p");
+  open("p", nullptr);
+  text("\xe5\x9b\x9b");
+  open("span", "text-orientation: sideways");
+  text(
+      "\xe3\x80\x8c"
+      "ab");
+  close("span");
+  close("p");
+  open("p", nullptr);
+  text("\xe4\xba\x94\xef\xbc\x81");
+  close("p");
   std::vector<std::tuple<std::string, int, int>> ends;
   for (const auto* element : elementsWithTag(TAG_PageLine)) {
     const auto& block = *static_cast<const PageLine*>(element)->getBlock();
@@ -1611,8 +1622,15 @@ TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
     ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, 0, last, 6),
                       block.verticalExtent(renderer, 0, last, 20));
   }
-  // A sideways word runs its own length, short or long; a letter combined upright keeps to one cell.
-  const std::vector<std::tuple<std::string, int, int>> expected = {{"character", 72, 72}, {"A", 6, 20}, {"i", 8, 8}};
+  // As the layout stacked them: a sideways run its own length, short or long, even one opening
+  // on a bracket; an upright mark its advance; a letter combined upright one cell.
+  const std::vector<std::tuple<std::string, int, int>> expected = {{"character", 72, 72},
+                                                                   {"A", 6, 20},
+                                                                   {"i", 8, 8},
+                                                                   {"\xe3\x80\x8c"
+                                                                    "ab",
+                                                                    24, 24},
+                                                                   {"\xef\xbc\x81", 8, 8}};
   EXPECT_EQ(ends, expected);
 }
 

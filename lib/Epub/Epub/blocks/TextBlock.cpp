@@ -401,22 +401,32 @@ int TextBlock::verticalCellWidth(const GfxRenderer& renderer, const int fontId) 
 int TextBlock::verticalExtent(const GfxRenderer& renderer, const int fontId, const uint16_t i,
                               const int cellWidth) const {
   if (i + 1 < numWords && yposArr[i + 1] > yposArr[i]) return yposArr[i + 1] - yposArr[i];
-  // The column's last word has nothing below it to measure against, so take the layout's rule:
-  // an image's height, half a cell for a squeezed mark, the run's own length for a sideways
-  // token (as renderVertical decides it, shorter than a cell for "i"), else one cell --
-  // tate-chu-yoko included.
+  // The column's last word has nothing below it to measure against.
+  return stackedAdvance(renderer, fontId, i, cellWidth);
+}
+
+int TextBlock::stackedAdvance(const GfxRenderer& renderer, const int fontId, const uint16_t i,
+                              const int cellWidth) const {
+  // layoutVerticalColumns' rule, re-derived from the token as renderVertical does: an image's
+  // height; one cell for tate-chu-yoko and U+3000; half a cell for a lone squeezed mark; else
+  // the glyph advance -- a sideways run ("i", "「abc" from text-orientation: sideways) and an
+  // upright character alike. Tate-chu-yoko is a natural one (1-2 digits, !?) without the flag,
+  // or a run that would turn by nature but carries it (text-combine-upright, upright Latin).
   const char* word = wordText(i);
   const int img = InlineImageToken::advance(word);
   if (img > 0) return img;
   const auto* p = reinterpret_cast<const unsigned char*>(word);
   const uint32_t cp = utf8NextCodepoint(&p);
-  if (VerticalTextUtils::verticalHalfWidthKind(cp) != VerticalTextUtils::HalfWidthKind::None) {
-    return cellWidth / 2;
+  const bool loneCodepoint = *p == '\0';
+  if ((wordStyle(i) & EpdFontFamily::VERTICAL_FLIP) != 0) {
+    if (isSidewaysToken(word)) return cellWidth;
+  } else {
+    if (isTateChuYokoToken(word) || cp == 0x3000) return cellWidth;
+    if (loneCodepoint && VerticalTextUtils::verticalHalfWidthKind(cp) != VerticalTextUtils::HalfWidthKind::None) {
+      return cellWidth / 2;
+    }
   }
-  const auto* punct = VerticalTextUtils::getVerticalPunctuationOffset(cp);
-  bool turned = isSidewaysToken(word) || (punct != nullptr && punct->rotate);
-  if ((wordStyle(i) & EpdFontFamily::VERTICAL_FLIP) != 0) turned = !turned;
-  return turned ? renderer.getTextAdvanceX(fontId, word, drawStyle(i)) : cellWidth;
+  return renderer.getTextAdvanceX(fontId, word, drawStyle(i));
 }
 
 void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {
@@ -442,17 +452,8 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
   const int lineBox = ascender - renderer.getFontDescenderSize(fontId);
   const int uprightYAdjust = (cellWidth - lineBox) / 2;
 
-  // Extent of word i down the column: an inline image's height, a squeezed bracket's half
-  // cell (see 約物の二分アキ below), else the glyph advance.
-  const auto wordAdvance = [&](const uint16_t i) {
-    const int img = InlineImageToken::advance(wordText(i));
-    if (img > 0) return img;
-    const auto* p = reinterpret_cast<const unsigned char*>(wordText(i));
-    if (VerticalTextUtils::verticalHalfWidthKind(utf8NextCodepoint(&p)) != VerticalTextUtils::HalfWidthKind::None) {
-      return cellWidth / 2;
-    }
-    return renderer.getTextAdvanceX(fontId, wordText(i), drawStyle(i));
-  };
+  // Extent of word i down the column, as the layout stacked it (and the selection measures it).
+  const auto wordAdvance = [&](const uint16_t i) { return stackedAdvance(renderer, fontId, i, cellWidth); };
 
   // A vertical block is one column, so its own stacking positions give the column's
   // extent: ruby is clamped to it below.
@@ -559,17 +560,13 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
     const auto halfKind = VerticalTextUtils::verticalHalfWidthKind(cp);
     const int halfCell = cellWidth / 2;
     const int halfShift = halfKind == VerticalTextUtils::HalfWidthKind::Opening ? -halfCell : 0;
-    const int cellExtent = halfKind == VerticalTextUtils::HalfWidthKind::None ? cellWidth : halfCell;
 
-    // Before the draw branches below, all of which continue: every token contributes its
-    // own extent down the column whichever way it is set. A sideways run reserved its
-    // width, which is what the layout stacked; everything else occupies one cell.
+    // Before the draw branches below, all of which continue: every token contributes the
+    // extent the layout stacked it with, whichever way it is set.
     if (!scanning) {
       const EpdFontFamily::Style style = drawStyle(i);
       if (EpdFontFamily::hasTextDecoration(style)) {
-        const int extent = turned && halfKind == VerticalTextUtils::HalfWidthKind::None
-                               ? renderer.getTextAdvanceX(fontId, word, style)
-                               : cellExtent;
+        const int extent = wordAdvance(i);
         for (auto& line : verticalDecorations) {
           if ((style & line.style) == 0) {
             flushVerticalDecoration(line);
