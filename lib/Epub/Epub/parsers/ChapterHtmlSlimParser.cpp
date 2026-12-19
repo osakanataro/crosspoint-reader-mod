@@ -1256,8 +1256,14 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
   const auto* p = reinterpret_cast<const unsigned char*>(partWordBuffer);
   const auto* end = p + partWordBufferIndex;
   // Each token records the source offset of its first character, as the horizontal path
-  // does per word, so a page can be found again after a relayout.
+  // does per word, so a page can be found again after a relayout. Stepping through
+  // sourceOffsetAfter skips the variation selectors characterData dropped from the buffer.
   uint32_t tokenOffset = partWordVisibleOffset;
+  const auto takeOffset = [this, &tokenOffset](const uint32_t characters) {
+    const uint32_t start = tokenOffset;
+    tokenOffset = currentTextBlock->sourceOffsetAfter(start, characters);
+    return start;
+  };
   while (p < end) {
     const unsigned char* cpStart = p;
     const uint32_t cp = utf8NextCodepoint(&p);
@@ -1272,11 +1278,11 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
         std::string token;
         utf8AppendCodepoint(formCp, token);
         currentTextBlock->addVerticalToken(std::move(token), fontStyle, VerticalTextUtils::VerticalBehavior::Upright,
-                                           tokenOffset++);
+                                           takeOffset(1));
         continue;
       }
       currentTextBlock->addVerticalToken(std::string(reinterpret_cast<const char*>(cpStart), p - cpStart), fontStyle,
-                                         VerticalTextUtils::VerticalBehavior::Upright, tokenOffset++);
+                                         VerticalTextUtils::VerticalBehavior::Upright, takeOffset(1));
       continue;
     }
 
@@ -1331,8 +1337,8 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
     const auto behavior =
         tateChuYoko ? VerticalTextUtils::VerticalBehavior::TateChuYoko : VerticalTextUtils::VerticalBehavior::Sideways;
 
-    const uint32_t runOffset = tokenOffset;
-    tokenOffset += static_cast<uint32_t>(runChars);  // the run is ASCII: one codepoint per byte
+    // The run is ASCII: one codepoint per byte.
+    const uint32_t runOffset = takeOffset(static_cast<uint32_t>(runChars));
     if (behavior == VerticalTextUtils::VerticalBehavior::Sideways) {
       addSidewaysToken(std::move(token), fontStyle, runOffset);
       continue;
@@ -1384,9 +1390,11 @@ void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFam
     if (lastFitting == pieceStart) lastFitting = nextCharEnd(pieceStart);
     currentTextBlock->addVerticalToken(token.substr(pieceStart, lastFitting - pieceStart), fontStyle, kSideways,
                                        visibleOffset);
+    uint32_t pieceChars = 0;
     for (size_t i = pieceStart; i < lastFitting; i++) {
-      if ((static_cast<unsigned char>(token[i]) & 0xC0) != 0x80) visibleOffset++;
+      if ((static_cast<unsigned char>(token[i]) & 0xC0) != 0x80) pieceChars++;
     }
+    visibleOffset = currentTextBlock->sourceOffsetAfter(visibleOffset, pieceChars);
     pieceStart = lastFitting;
   }
 }
@@ -1455,7 +1463,8 @@ bool ChapterHtmlSlimParser::flushForcedOrientation(const EpdFontFamily::Style fo
     const unsigned char* cpStart = p;
     const uint32_t cp = utf8NextCodepoint(&p);
     if (cp == 0) break;
-    const uint32_t offset = charOffset++;
+    const uint32_t offset = charOffset;
+    charOffset = currentTextBlock->sourceOffsetAfter(charOffset, 1);
     const VerticalTextUtils::PunctuationOffset* punct = VerticalTextUtils::getVerticalPunctuationOffset(cp);
     const bool uprightByDefault = isUprightByDefault(cp);
     // Brackets and long marks are upright tokens that the draw side turns anyway.
@@ -3620,14 +3629,20 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
     //    0x80..0xBF), which the Adobe-Japan1 / Hanyo-Denshi collections use to pick a kanji
     //    variant. The bitmap fonts have one glyph per codepoint, so the base character is
     //    drawn and the selector dropped.
-    if (s[i] == static_cast<XML_Char>(0xEF) && i + 2 < len && s[i + 1] == static_cast<XML_Char>(0xB8) &&
-        (static_cast<unsigned char>(s[i + 2]) & 0xF0) == 0x80) {
-      i += 2;
-      continue;
-    }
-    if (s[i] == static_cast<XML_Char>(0xF3) && i + 3 < len && s[i + 1] == static_cast<XML_Char>(0xA0) &&
-        static_cast<unsigned char>(s[i + 2]) >= 0x84 && static_cast<unsigned char>(s[i + 2]) <= 0x87) {
-      i += 3;
+    //    The source offsets still count a dropped selector, so its position is marked for the
+    //    offsets of the characters after it.
+    const bool textSelector = s[i] == static_cast<XML_Char>(0xEF) && i + 2 < len &&
+                              s[i + 1] == static_cast<XML_Char>(0xB8) &&
+                              (static_cast<unsigned char>(s[i + 2]) & 0xF0) == 0x80;
+    const bool ideographicSelector = !textSelector && s[i] == static_cast<XML_Char>(0xF3) && i + 3 < len &&
+                                     s[i + 1] == static_cast<XML_Char>(0xA0) &&
+                                     static_cast<unsigned char>(s[i + 2]) >= 0x84 &&
+                                     static_cast<unsigned char>(s[i + 2]) <= 0x87;
+    if (textSelector || ideographicSelector) {
+      if (countVisibleOffsets && self->currentTextBlock) {
+        self->currentTextBlock->recordAbsorbedSourceOffset(codepointOffset);
+      }
+      i += textSelector ? 2 : 3;
       continue;
     }
 
@@ -3642,13 +3657,16 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
       if (safeLen < self->partWordBufferIndex && safeLen > 0) {
         // Incomplete UTF-8 sequence at the end — save it before flushing
         int overflow = self->partWordBufferIndex - safeLen;
-        uint32_t overflowVisibleOffset = self->partWordVisibleOffset;
+        uint32_t safeChars = 0;
         const unsigned char* offsetPtr = reinterpret_cast<const unsigned char*>(self->partWordBuffer);
         const unsigned char* const safeEnd = offsetPtr + safeLen;
         while (offsetPtr < safeEnd) {
           utf8NextCodepoint(&offsetPtr);
-          overflowVisibleOffset++;
+          safeChars++;
         }
+        const uint32_t overflowVisibleOffset =
+            self->currentTextBlock ? self->currentTextBlock->sourceOffsetAfter(self->partWordVisibleOffset, safeChars)
+                                   : self->partWordVisibleOffset + safeChars;
         char saved[4];
         for (int j = 0; j < overflow; j++) {
           saved[j] = self->partWordBuffer[safeLen + j];

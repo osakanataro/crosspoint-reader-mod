@@ -356,7 +356,14 @@ bool ParsedText::recordAbsorbedSourceOffset(const uint32_t offset) {
     }
     absorbedSourceTail = tail;
   }
-  absorbedSourceTail->deltas[absorbedSourceTail->count++] = static_cast<uint16_t>(offset - absorbedSourceTail->base);
+  // Kept sorted: a word's variation selectors are marked while it is read, its NFC
+  // positions only when it is added, so one word can bring a lower offset after a higher one.
+  auto* chunk = absorbedSourceTail;
+  const auto delta = static_cast<uint16_t>(offset - chunk->base);
+  uint16_t* const at = std::upper_bound(chunk->deltas + chunk->begin, chunk->deltas + chunk->count, delta);
+  std::copy_backward(at, chunk->deltas + chunk->count, chunk->deltas + chunk->count + 1);
+  *at = delta;
+  chunk->count++;
   return true;
 }
 
