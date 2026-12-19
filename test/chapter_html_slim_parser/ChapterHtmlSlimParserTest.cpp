@@ -1587,6 +1587,32 @@ TEST_F(ChapterVariationSelectorOffsetTest, AbsorbedOffsetsStaySortedAcrossChunks
   close("p");
 }
 
+TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
+  parser.isVertical = true;
+  open("body", nullptr);
+  open("p", nullptr);
+  text("\xe4\xb8\x80 character");
+  close("p");
+  open("p", nullptr);
+  text("\xe4\xba\x8c");
+  open("span", "text-combine-upright: all");
+  text("A");
+  close("span");
+  close("p");
+  std::vector<std::pair<std::string, int>> ends;
+  for (const auto* element : elementsWithTag(TAG_PageLine)) {
+    const auto& block = *static_cast<const PageLine*>(element)->getBlock();
+    if (!block.vertical() || block.wordCount() == 0) continue;
+    const uint16_t last = block.wordCount() - 1;
+    // A cell narrower than the stub's 8 px letter, so a combined letter measured by its
+    // advance would show.
+    ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, 0, last, 6));
+  }
+  // A sideways word runs its length; a letter combined upright keeps to one cell.
+  const std::vector<std::pair<std::string, int>> expected = {{"character", 72}, {"A", 6}};
+  EXPECT_EQ(ends, expected);
+}
+
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");
   open("p", nullptr);
