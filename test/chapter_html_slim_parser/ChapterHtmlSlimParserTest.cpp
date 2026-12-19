@@ -1634,6 +1634,37 @@ TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
   EXPECT_EQ(ends, expected);
 }
 
+// Every column token's extent is the step the layout took to the next one, character spacing included.
+class ChapterStackedAdvanceTest : public ChapterBlockDecorationTest {
+ protected:
+  void expectLayoutSteps(const int8_t spacing) {
+    parser.setTextSpacing(spacing, 100);
+    parser.isVertical = true;
+    open("body", nullptr);
+    open("p", nullptr);
+    // 一「二」<U+3000> ab 12 character
+    text("\xe4\xb8\x80\xe3\x80\x8c\xe4\xba\x8c\xe3\x80\x8d\xe3\x80\x80 ab 12 character");
+    close("p");
+    unsigned checked = 0;
+    for (const auto* element : elementsWithTag(TAG_PageLine)) {
+      const auto& block = *static_cast<const PageLine*>(element)->getBlock();
+      if (!block.vertical()) continue;
+      const int cell = block.verticalCellWidth(renderer, 0);
+      for (uint16_t i = 0; i + 1 < block.wordCount(); i++) {
+        EXPECT_EQ(block.stackedAdvance(renderer, 0, i, cell), block.wordYpos(i + 1) - block.wordYpos(i))
+            << block.wordText(i);
+        ++checked;
+      }
+      const uint16_t last = block.wordCount() - 1;
+      EXPECT_EQ(block.verticalExtent(renderer, 0, last, cell), 72 + spacing);  // "character"
+    }
+    EXPECT_GE(checked, 6u);
+  }
+};
+
+TEST_F(ChapterStackedAdvanceTest, WiderSpacing) { expectLayoutSteps(2); }
+TEST_F(ChapterStackedAdvanceTest, NarrowerSpacing) { expectLayoutSteps(-2); }
+
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");
   open("p", nullptr);

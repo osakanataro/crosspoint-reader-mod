@@ -412,21 +412,25 @@ int TextBlock::stackedAdvance(const GfxRenderer& renderer, const int fontId, con
   // the glyph advance -- a sideways run ("i", "「abc" from text-orientation: sideways) and an
   // upright character alike. Tate-chu-yoko is a natural one (1-2 digits, !?) without the flag,
   // or a run that would turn by nature but carries it (text-combine-upright, upright Latin).
-  const char* word = wordText(i);
-  const int img = InlineImageToken::advance(word);
-  if (img > 0) return img;
-  const auto* p = reinterpret_cast<const unsigned char*>(word);
-  const uint32_t cp = utf8NextCodepoint(&p);
-  const bool loneCodepoint = *p == '\0';
-  if ((wordStyle(i) & EpdFontFamily::VERTICAL_FLIP) != 0) {
-    if (isSidewaysToken(word)) return cellWidth;
-  } else {
-    if (isTateChuYokoToken(word) || cp == 0x3000) return cellWidth;
-    if (loneCodepoint && VerticalTextUtils::verticalHalfWidthKind(cp) != VerticalTextUtils::HalfWidthKind::None) {
-      return cellWidth / 2;
+  // Character spacing is added after, as the layout does, so this matches the ypos step.
+  const auto base = [&]() {
+    const char* word = wordText(i);
+    const int img = InlineImageToken::advance(word);
+    if (img > 0) return img;
+    const auto* p = reinterpret_cast<const unsigned char*>(word);
+    const uint32_t cp = utf8NextCodepoint(&p);
+    const bool loneCodepoint = *p == '\0';
+    if ((wordStyle(i) & EpdFontFamily::VERTICAL_FLIP) != 0) {
+      if (isSidewaysToken(word)) return cellWidth;
+    } else {
+      if (isTateChuYokoToken(word) || cp == 0x3000) return cellWidth;
+      if (loneCodepoint && VerticalTextUtils::verticalHalfWidthKind(cp) != VerticalTextUtils::HalfWidthKind::None) {
+        return cellWidth / 2;
+      }
     }
-  }
-  return renderer.getTextAdvanceX(fontId, word, drawStyle(i));
+    return renderer.getTextAdvanceX(fontId, word, drawStyle(i));
+  };
+  return std::max(1, base() + blockStyle.characterSpacing);
 }
 
 void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {
