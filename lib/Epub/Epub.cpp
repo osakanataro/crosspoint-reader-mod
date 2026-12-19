@@ -1030,32 +1030,36 @@ std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
     base = docHref.substr(0, lastSlash + 1);
   }
 
-  // xlink:href="..." (SVG <image>) and src="..." (<img>). JPEG and PNG come first, so a GIF
+  // xlink:href (SVG <image>) and src (<img>), either quote. JPEG and PNG come first, so a GIF
   // ornament earlier in the document does not shadow the picture that follows it; a GIF is
-  // taken only when the document holds nothing else.
+  // taken only when the document holds nothing else. Extensions are checked after decoding,
+  // so cover%2Ejpg counts.
   std::string imageRef;
-  std::string_view gifRef;
-  for (const char* pattern : {"xlink:href=\"", "src=\""}) {
+  std::string gifRef;
+  for (const char* pattern : {"xlink:href=", "src="}) {
     auto pos = doc.find(pattern);
     while (pos != std::string::npos) {
       pos += strlen(pattern);
-      const auto endPos = doc.find('"', pos);
-      if (endPos != std::string::npos) {
-        const auto ref = doc.substr(pos, endPos - pos);
-        if (FsHelpers::hasPngExtension(ref) || FsHelpers::hasJpgExtension(ref)) {
-          imageRef = ref;
-          break;
+      const char quote = pos < doc.size() ? doc[pos] : '\0';
+      if (quote == '"' || quote == '\'') {
+        const auto endPos = doc.find(quote, pos + 1);
+        if (endPos != std::string::npos) {
+          std::string ref = FsHelpers::decodeUriEscapes(std::string(doc.substr(pos + 1, endPos - pos - 1)));
+          if (FsHelpers::hasPngExtension(ref) || FsHelpers::hasJpgExtension(ref)) {
+            imageRef = std::move(ref);
+            break;
+          }
+          if (gifRef.empty() && FsHelpers::hasGifExtension(ref)) gifRef = std::move(ref);
         }
-        if (gifRef.empty() && FsHelpers::hasGifExtension(ref)) gifRef = ref;
       }
       pos = doc.find(pattern, pos);
     }
     if (!imageRef.empty()) break;
   }
-  if (imageRef.empty()) imageRef = gifRef;
+  if (imageRef.empty()) imageRef = std::move(gifRef);
   if (imageRef.empty()) return {};
 
-  return FsHelpers::normalisePath(FsHelpers::decodeUriEscapes(base + imageRef));
+  return FsHelpers::normalisePath(base + imageRef);
 }
 
 std::string Epub::getThumbBmpPath() const { return cachePath + "/thumb_[HEIGHT].bmp"; }
