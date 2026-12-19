@@ -1541,6 +1541,52 @@ TEST_F(ChapterVariationSelectorOffsetTest, VerticalForcedUpright) {
   expectOffsetsAfterSelectors(true, "text-orientation: upright");
 }
 
+TEST_F(ChapterVariationSelectorOffsetTest, CompositionAndSelectorInOneWord) {
+  // e + U+0301 composes (position 1 recorded when the word is added) after the selector at 3
+  // was recorded while reading: 次 must still land on 4.
+  open("body", nullptr);
+  open("p", nullptr);
+  text("e\xcc\x81\xe8\x91\x9b\xf3\xa0\x84\x80\xe6\xac\xa1");
+  parser.flushPartWordBuffer();
+  const auto& block = *parser.currentTextBlock;
+  ASSERT_GE(block.size(), 1u);
+  EXPECT_EQ(block.visibleOffsetAt(block.size() - 1), 4u);
+  EXPECT_EQ(block.sourceOffsetAfter(0, 2), 4u);  // é (two source characters) and 葛 + selector
+  close("p");
+}
+
+TEST_F(ChapterVariationSelectorOffsetTest, AbsorbedOffsetsStaySortedAcrossChunks) {
+  open("body", nullptr);
+  open("p", nullptr);
+  auto& block = *parser.currentTextBlock;
+  std::vector<uint32_t> absorbed;
+  const auto record = [&](const uint32_t offset) {
+    ASSERT_TRUE(block.recordAbsorbedSourceOffset(offset));
+    absorbed.insert(std::upper_bound(absorbed.begin(), absorbed.end(), offset), offset);
+  };
+  const auto expectMatchesReference = [&]() {
+    for (uint32_t start = 0; start < 260; ++start) {
+      for (uint32_t length = 1; length <= 4; ++length) {
+        uint32_t end = start + length;
+        for (const uint32_t a : absorbed) {
+          if (a <= start) continue;
+          if (a > end) break;
+          ++end;
+        }
+        ASSERT_EQ(block.sourceOffsetAfter(start, length), end) << "start " << start << " length " << length;
+      }
+    }
+  };
+  for (uint32_t offset = 101; offset < 101 + 2 * 64; offset += 2) record(offset);  // one full chunk
+  expectMatchesReference();
+  record(150);  // into the full chunk: it splits
+  record(10);   // below every chunk
+  record(240);  // past the end
+  record(102);  // into the lower half after the split
+  expectMatchesReference();
+  close("p");
+}
+
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");
   open("p", nullptr);
