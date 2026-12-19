@@ -1034,17 +1034,24 @@ std::string Epub::findCoverImageInDocument(const std::string& docHref) const {
   // ornament earlier in the document does not shadow the picture that follows it; a GIF is
   // taken only when the document holds nothing else. Extensions are checked after decoding,
   // so cover%2Ejpg counts.
+  // A path is short; a longer value is a data: URI or similar, skipped before it is copied.
+  constexpr size_t MAX_REF_LENGTH = 512;
   std::string imageRef;
   std::string gifRef;
   for (const char* pattern : {"xlink:href=", "src="}) {
     auto pos = doc.find(pattern);
     while (pos != std::string::npos) {
+      // The whole attribute name only: src= also ends data-src=.
+      const bool nameStart =
+          pos > 0 && (doc[pos - 1] == ' ' || doc[pos - 1] == '\t' || doc[pos - 1] == '\n' || doc[pos - 1] == '\r');
       pos += strlen(pattern);
       const char quote = pos < doc.size() ? doc[pos] : '\0';
-      if (quote == '"' || quote == '\'') {
+      if (nameStart && (quote == '"' || quote == '\'')) {
         const auto endPos = doc.find(quote, pos + 1);
-        if (endPos != std::string::npos) {
-          std::string ref = FsHelpers::decodeUriEscapes(std::string(doc.substr(pos + 1, endPos - pos - 1)));
+        const std::string_view raw =
+            endPos != std::string::npos ? doc.substr(pos + 1, endPos - pos - 1) : std::string_view{};
+        if (!raw.empty() && raw.size() <= MAX_REF_LENGTH && raw.substr(0, 5) != "data:") {
+          std::string ref = FsHelpers::decodeUriEscapes(std::string(raw));
           if (FsHelpers::hasPngExtension(ref) || FsHelpers::hasJpgExtension(ref)) {
             imageRef = std::move(ref);
             break;
