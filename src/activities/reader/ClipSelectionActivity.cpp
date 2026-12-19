@@ -200,7 +200,7 @@ bool ClipSelectionActivity::extractWords() {
         if (verticalCell > 0) {
           // A vertical column (one row here): each word is one cell wide at its place down it.
           width = verticalCell;
-          height = block->verticalExtent(i, verticalCell);
+          height = block->verticalExtent(renderer, lineFont, i, verticalCell);
           yInLine = block->wordYpos(i);
         } else {
           width = renderer.getTextAdvanceX(wordFont, block->laidOutWord(i), style, characterSpacing);
