@@ -99,7 +99,7 @@ struct Block {
   bool vertical() const { return false; }
   int wordYpos(uint16_t) const { return 0; }
   int verticalCellWidth(const Renderer&, int) const { return 0; }
-  int verticalExtent(uint16_t, int cell) const { return cell; }
+  int verticalExtent(const Renderer&, int, uint16_t, int cell) const { return cell; }
   Range wordSourceRange(uint16_t i) const {
     return prefixSpace && i == 0 ? Range{range.start, range.start + 1} : range;
   }

@@ -10,6 +10,7 @@
 #include <Utf8.h>
 #include <VerticalTextUtils.h>
 
+#include <algorithm>
 #include <climits>
 #include <cstring>
 #include <string_view>
@@ -395,6 +396,21 @@ int TextBlock::verticalCellWidth(const GfxRenderer& renderer, const int fontId) 
     cellWidth = renderer.getCjkCellWidth(fontId);
   }
   return cellWidth;
+}
+
+int TextBlock::verticalExtent(const GfxRenderer& renderer, const int fontId, const uint16_t i,
+                              const int cellWidth) const {
+  if (i + 1 < numWords && yposArr[i + 1] > yposArr[i]) return yposArr[i + 1] - yposArr[i];
+  // The column's last word has nothing below it to measure against, so take the layout's rule:
+  // an image's height, half a cell for a squeezed mark, else at least a cell and as long as a
+  // sideways word runs.
+  const int img = InlineImageToken::advance(wordText(i));
+  if (img > 0) return img;
+  const auto* p = reinterpret_cast<const unsigned char*>(wordText(i));
+  if (VerticalTextUtils::verticalHalfWidthKind(utf8NextCodepoint(&p)) != VerticalTextUtils::HalfWidthKind::None) {
+    return cellWidth / 2;
+  }
+  return std::max(cellWidth, renderer.getTextAdvanceX(fontId, wordText(i), drawStyle(i)));
 }
 
 void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {

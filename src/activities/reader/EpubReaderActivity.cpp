@@ -107,10 +107,10 @@ Rect clippingWordRect(const GfxRenderer& renderer, const int fontId, const PageL
   const auto& block = line.getBlock();
   if (block->vertical()) {
     // A vertical column: the word sits at its own place down the column, one cell wide.
-    const int cell =
-        block->verticalCellWidth(renderer, TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId));
+    const int columnFont = TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId);
+    const int cell = block->verticalCellWidth(renderer, columnFont);
     return Rect{left + line.xPos + block->wordXpos(i), top + line.yPos + block->wordYpos(i), cell,
-                block->verticalExtent(i, cell)};
+                block->verticalExtent(renderer, columnFont, i, cell)};
   }
   const int wordFont = clippingWordFont(renderer, fontId, *block, i);
   const char* text = block->wordText(i);
