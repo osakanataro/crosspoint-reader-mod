@@ -402,8 +402,9 @@ int TextBlock::verticalExtent(const GfxRenderer& renderer, const int fontId, con
                               const int cellWidth) const {
   if (i + 1 < numWords && yposArr[i + 1] > yposArr[i]) return yposArr[i + 1] - yposArr[i];
   // The column's last word has nothing below it to measure against, so take the layout's rule:
-  // an image's height, half a cell for a squeezed mark, the run's length for a sideways token
-  // (as renderVertical decides it), else one cell -- tate-chu-yoko included.
+  // an image's height, half a cell for a squeezed mark, the run's own length for a sideways
+  // token (as renderVertical decides it, shorter than a cell for "i"), else one cell --
+  // tate-chu-yoko included.
   const char* word = wordText(i);
   const int img = InlineImageToken::advance(word);
   if (img > 0) return img;
@@ -415,8 +416,7 @@ int TextBlock::verticalExtent(const GfxRenderer& renderer, const int fontId, con
   const auto* punct = VerticalTextUtils::getVerticalPunctuationOffset(cp);
   bool turned = isSidewaysToken(word) || (punct != nullptr && punct->rotate);
   if ((wordStyle(i) & EpdFontFamily::VERTICAL_FLIP) != 0) turned = !turned;
-  if (!turned) return cellWidth;
-  return std::max(cellWidth, renderer.getTextAdvanceX(fontId, word, drawStyle(i)));
+  return turned ? renderer.getTextAdvanceX(fontId, word, drawStyle(i)) : cellWidth;
 }
 
 void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {

@@ -1599,17 +1599,20 @@ TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
   text("A");
   close("span");
   close("p");
-  std::vector<std::pair<std::string, int>> ends;
+  open("p", nullptr);
+  text("\xe4\xb8\x89 i");
+  close("p");
+  std::vector<std::tuple<std::string, int, int>> ends;
   for (const auto* element : elementsWithTag(TAG_PageLine)) {
     const auto& block = *static_cast<const PageLine*>(element)->getBlock();
     if (!block.vertical() || block.wordCount() == 0) continue;
     const uint16_t last = block.wordCount() - 1;
-    // A cell narrower than the stub's 8 px letter, so a combined letter measured by its
-    // advance would show.
-    ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, 0, last, 6));
+    // Against cells narrower and wider than the stub's 8 px letter, so either rounding shows.
+    ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, 0, last, 6),
+                      block.verticalExtent(renderer, 0, last, 20));
   }
-  // A sideways word runs its length; a letter combined upright keeps to one cell.
-  const std::vector<std::pair<std::string, int>> expected = {{"character", 72}, {"A", 6}};
+  // A sideways word runs its own length, short or long; a letter combined upright keeps to one cell.
+  const std::vector<std::tuple<std::string, int, int>> expected = {{"character", 72, 72}, {"A", 6, 20}, {"i", 8, 8}};
   EXPECT_EQ(ends, expected);
 }
 
