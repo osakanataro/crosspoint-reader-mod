@@ -339,6 +339,29 @@ TEST(SdCardFontTest, PagesKernWithTheFontsClassMatrix) {
   EXPECT_EQ(0, epd->getKerning('E', 'B'));
 }
 
+TEST(SdCardFontTest, KerningScalesWithTheGlyphsAndSaturates) {
+  makeKerningFont();
+  put16(10, 1);  // only 2-bit fonts scale
+  constexpr size_t GLYPHS = 64 + 24;
+  constexpr size_t MATRIX = GLYPHS + 7 * sizeof(EpdGlyph) + 2 * 2 * 3;
+  for (size_t i = 0; i < 7; ++i) {
+    EpdGlyph glyph;
+    std::memcpy(&glyph, sdFontTestFile.data() + GLYPHS + i * sizeof(glyph), sizeof(glyph));
+    glyph.width = glyph.height = 8;
+    glyph.dataLength = 16;
+    std::memcpy(sdFontTestFile.data() + GLYPHS + i * sizeof(glyph), &glyph, sizeof(glyph));
+  }
+  sdFontTestFile[MATRIX + 2] = 100;                         // C, B
+  sdFontTestFile[MATRIX + 3] = static_cast<uint8_t>(-100);  // C, D
+  SdCardFont font;
+  ASSERT_TRUE(font.load("fixture", false, 2, 1));
+  ASSERT_EQ(0, font.prewarm("ABCDEF", 1, false, true, false));
+  const EpdFont* epd = font.getEpdFont();
+  EXPECT_EQ(-6, epd->getKerning('A', 'B'));
+  EXPECT_EQ(127, epd->getKerning('C', 'B'));
+  EXPECT_EQ(-128, epd->getKerning('C', 'D'));
+}
+
 TEST(SdCardFontTest, KernRequestsServedFromAKernFreeMiniStillKern) {
   makeKerningFont();
   SdCardFont font;

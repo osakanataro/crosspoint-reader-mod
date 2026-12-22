@@ -1178,6 +1178,12 @@ float ChapterHtmlSlimParser::currentBlockScale() const {
   return inlineSize.valid ? inlineSize.scale : currentTextBlock->getBlockStyle().fontScale;
 }
 
+// The size of the text being flushed: the open spans', else its block's.
+float ChapterHtmlSlimParser::currentTextScale() const {
+  const float inlineScale = currentInlineScale();
+  return inlineScale > 0.0f ? std::clamp(inlineScale, 0.5f, 3.0f) : currentBlockScale();
+}
+
 // The size slot of the words being flushed, in either writing mode: 0 when they follow their
 // block, a slot when an inline font-size or another family sets them apart from it.
 uint8_t ChapterHtmlSlimParser::currentSizeSlot() {
@@ -1191,8 +1197,7 @@ uint8_t ChapterHtmlSlimParser::currentSizeSlot() {
       family == blockStyle.fontFamily) {
     return 0;
   }
-  const float scale = inlineScale > 0.0f ? std::clamp(inlineScale, 0.5f, 3.0f) : currentBlockScale();
-  return currentTextBlock->sizeSlotFor(scale, family);
+  return currentTextBlock->sizeSlotFor(currentTextScale(), family);
 }
 
 // Attach bouten to a word the horizontal path just added, as a synthetic ruby annotation.
@@ -1387,12 +1392,14 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
 void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFamily::Style fontStyle,
                                              uint32_t visibleOffset) {
   constexpr auto kSideways = VerticalTextUtils::VerticalBehavior::Sideways;
-  // Measured in the body font against a column shortened by the text's scale: no sized font has
-  // to be loaded here. The 4% covers the sized font's rounding to a whole point size.
-  const float inlineScale = currentInlineScale();
-  const float scale = inlineScale > 0.0f ? inlineScale : currentBlockScale();
-  const int columnHeight = scale == 1.0f ? viewportHeight : static_cast<int>(viewportHeight / (scale * 1.04f));
-  if (viewportHeight <= 0 || renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) <= columnHeight) {
+  // Measured in the font the run is laid out in: the size found for a CSS scale can be well off
+  // it (no smaller file, or no room to load one). A run far shorter than the column in the body
+  // font fits at any size, so ordinary words resolve nothing here.
+  int runFontId = fontId;
+  if (viewportHeight > 0 && renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) * 4 > viewportHeight) {
+    runFontId = fontIdForScale(currentTextScale());
+  }
+  if (viewportHeight <= 0 || renderer.getTextAdvanceX(runFontId, token.c_str(), fontStyle) <= viewportHeight) {
     currentTextBlock->addVerticalToken(std::move(token), fontStyle, kSideways, visibleOffset);
     return;
   }
@@ -1408,8 +1415,8 @@ void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFam
     size_t lastFitting = pieceStart;
     while (pieceEnd < token.size()) {
       const size_t next = nextCharEnd(pieceEnd);
-      if (renderer.getTextAdvanceX(fontId, token.substr(pieceStart, next - pieceStart).c_str(), fontStyle) >
-          columnHeight) {
+      if (renderer.getTextAdvanceX(runFontId, token.substr(pieceStart, next - pieceStart).c_str(), fontStyle) >
+          viewportHeight) {
         break;
       }
       lastFitting = next;

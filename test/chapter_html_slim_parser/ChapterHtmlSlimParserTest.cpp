@@ -1740,6 +1740,32 @@ TEST_F(ChapterVerticalFontSizeTest, InlineSizesStepByTheirOwnCellAndShareTheColu
   }
 }
 
+TEST_F(ChapterVerticalFontSizeTest, LongSidewaysRunsFitTheColumnInTheFontTheyAreDrawnIn) {
+  // No smaller size is installed: the 0.5em font draws as large as the body.
+  renderer.fontCells[1050] = 8;
+  std::string run;
+  while (static_cast<int>(run.size()) * 8 < parser.viewportHeight * 3) run += "abcdefgh";
+  for (const char* style : {"font-size: 0.5em", "font-size: 2em"}) {
+    open("p", nullptr);
+    text("\xe4\xb8\x80");
+    open("span", style);
+    text(run.c_str());
+    close("span");
+    close("p");
+  }
+  std::string seen;
+  for (const auto* line : columns()) {
+    const auto& block = *line->getBlock();
+    for (uint16_t i = 0; i < block.wordCount(); ++i) {
+      EXPECT_LE(block.wordYpos(i) + block.verticalExtent(renderer, i, block.verticalFace(renderer, 0, i)),
+                parser.viewportHeight)
+          << block.wordText(i);
+      if (block.wordText(i)[0] >= 'a' && block.wordText(i)[0] <= 'z') seen += block.wordText(i);
+    }
+  }
+  EXPECT_EQ(seen, run + run);
+}
+
 TEST_F(ChapterVerticalFontSizeTest, ColumnsOfMixedSizesKeepRoomForTheirRubyAndStayOnThePage) {
   const int bodyGap = parser.verticalColumnSpacing();
   for (int i = 0; i < 60; ++i) {

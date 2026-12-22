@@ -102,6 +102,12 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 85 (OST fork)
+
+Same layout as version 84. Kerning and shaped glyph positions now scale with an
+enlarged `.cpfont`, and long sideways runs in vertical text are split by the width
+of the font they are drawn in.
+
 ### Version 84 (OST fork)
 
 Same layout as version 83. CSS font sizes now apply in vertical text, so vertical
@@ -485,7 +491,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 74
+#define EXPECTED_VERSION 85
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
@@ -551,17 +557,23 @@ struct BlockStyle {
 
 struct TextBlock {
     u16 wordCount;
-    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v74)")]];
+    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v74). Bit 2: vertical column (v81)")]];
     u16 textBytes [[comment("Total size of text[], including one NUL per word")]];
     u16 paragraphStartWord [[comment("Visual index of the paragraph's first logical word, 0xFFFF = continuation line")]];
     if ((flags & 2) != 0) {
         u16 displayBytes [[comment("Total size of display[], including one NUL per stored entry")]];
+    }
+    if ((flags & 4) != 0) {
+        u16 vertCellWidth [[comment("Full-width cell of the block font, in pixels")]];
     }
 
     if (wordCount > 0) {
         u32 sourceRange[wordCount * 2] [[comment("Chapter codepoint range of each word: start, end (exclusive)")]];
         u16 textOff[wordCount] [[comment("Byte offset of word i's text within text[]")]];
         s16 wordXPos[wordCount];
+        if ((flags & 4) != 0) {
+            s16 wordYPos[wordCount] [[comment("Offset down the column")]];
+        }
         if ((flags & 1) != 0) {
             u16 wordFocusSuffixX[wordCount] [[comment("Suffix x offset from word start")]];
         }
@@ -577,6 +589,8 @@ struct TextBlock {
             char display[displayBytes] [[comment("Measured form of complex-script words (shaped glyph tokens, or reordered text from a font without shaping data)")]];
         }
     }
+
+    String rubyTexts[wordCount] [[comment("Empty for words without ruby")]];
 
     BlockStyle blockStyle;
     u8 hasWordFonts;
@@ -700,6 +714,8 @@ struct SectionBin {
     bool focusReadingEnabled;
     s8 characterSpacing;
     u8 wordSpacingPercent;
+    bool publisherFonts;
+    bool isVertical;
 
     u16 pageCount;
     u32 pageLutOffset;

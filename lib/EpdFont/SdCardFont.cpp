@@ -657,7 +657,7 @@ bool SdCardFont::buildMiniKernMatrix(PerStyle& s, const uint32_t* codepoints, ui
     }
     int8_t* miniRow = s.miniKernMatrix + (newL - 1u) * numRight;
     for (uint16_t newR = 1; newR <= numRight; newR++) {
-      miniRow[newR - 1] = row[newToOldRight[newR] - 1u];
+      miniRow[newR - 1] = scaledKern(row[newToOldRight[newR] - 1u]);
     }
   }
 
@@ -738,7 +738,8 @@ bool SdCardFont::loadShapingSection(File& file, const uint8_t styleIdx, const ui
   s.shapingBlobLength = length;
   s.shapingBlobKey = contentHash | 1u;
   s.shaper->setBlobSource(&SdCardFont::loadShapingBlob, &overflowCtx_[styleIdx], s.shapingBlobKey);
-  s.shaper->setScale(ppem26_6);
+  // The shaper places glyphs in pixels, so it works at the size they are drawn.
+  s.shaper->setScale((ppem26_6 * scaleNum_ + scaleDen_ / 2) / scaleDen_);
   return true;
 }
 
@@ -823,6 +824,10 @@ int32_t ceilDiv(const int32_t a, const int32_t b) { return a >= 0 ? (a + b - 1) 
 int16_t SdCardFont::scaledBearing(const int16_t v) const {
   const int32_t mag = (static_cast<int32_t>(v < 0 ? -v : v) * scaleNum_ + scaleDen_ / 2) / scaleDen_;
   return static_cast<int16_t>(v < 0 ? -mag : mag);
+}
+
+int8_t SdCardFont::scaledKern(const int8_t v) const {
+  return static_cast<int8_t>(std::clamp<int16_t>(scaledBearing(v), INT8_MIN, INT8_MAX));
 }
 
 uint16_t SdCardFont::scaleAdvance(const uint16_t advanceFP) const {

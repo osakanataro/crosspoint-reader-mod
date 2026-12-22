@@ -672,6 +672,26 @@ int SdCardFontSystem::resolveVariant(const int fontId, const float scale, const 
 }
 
 bool SdCardFontSystem::loadVariant(const int fontId) {
+  const uint32_t now = millis();
+  FailedVariant* slot = nullptr;
+  for (auto& failed : failedVariants_) {
+    if (failed.fontId != fontId || fontId == 0) continue;
+    if (now - failed.at < VARIANT_RETRY_MS) return false;
+    slot = &failed;
+  }
+  if (loadVariantNow(fontId)) {
+    if (slot) *slot = FailedVariant{};
+    return true;
+  }
+  if (!slot) {
+    slot = &failedVariants_[failedVariantNext_];
+    failedVariantNext_ = (failedVariantNext_ + 1) % std::size(failedVariants_);
+  }
+  *slot = {fontId, millis()};
+  return false;
+}
+
+bool SdCardFontSystem::loadVariantNow(const int fontId) {
 #if CROSSPOINT_VECTOR_FONTS
   if (ttf_) {
     for (int pointSize = 6; pointSize <= 72; ++pointSize) {

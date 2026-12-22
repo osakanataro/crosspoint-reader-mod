@@ -176,7 +176,9 @@ class SdCardFontSystem {
   // eviction or a reboot. Least recently used variants are evicted at the caps below.
   // enlarge: sizes above the largest installed file are drawn by scaling that file up.
   int resolveVariant(int fontId, float scale, bool enlarge);
+  // For drawing: a page asks again for every word, so an id that failed is refused for a moment.
   bool loadVariant(int fontId);
+  bool loadVariantNow(int fontId);
   bool loadCpfontVariant(const SdCardFontFamilyInfo& family, uint8_t pointSize, int fontId,
                          uint8_t sourcePointSize = 0);
   // A glyph's bitmap grows with the square of the scale, and past this strokes look soft.
@@ -191,6 +193,13 @@ class SdCardFontSystem {
   static constexpr size_t MAX_CPFONT_VARIANTS = TextBlock::MAX_WORD_FONTS + 2;  // Inline, block, and drop-cap fonts.
   std::vector<CpfontVariant> cpfontVariants_;
   uint32_t variantClock_ = 0;
+  struct FailedVariant {
+    int fontId = 0;
+    uint32_t at = 0;
+  };
+  static constexpr uint32_t VARIANT_RETRY_MS = 2000;
+  FailedVariant failedVariants_[4] = {};
+  uint8_t failedVariantNext_ = 0;
   GfxRenderer* renderer_ = nullptr;
 
   SdCardFontRegistry registry_;

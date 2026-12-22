@@ -348,6 +348,7 @@ class ChapterHtmlSlimParser {
   int prepareBlockFont(ParsedText& text, float scale);
   float currentInlineScale() const;
   float currentBlockScale() const;
+  float currentTextScale() const;
   uint8_t currentSizeSlot();
   // Vertical (tategaki) analogue of addLineToPage: places a laid-out column at the current
   // right-to-left X cursor, starting a new page when the cursor runs off the left edge.

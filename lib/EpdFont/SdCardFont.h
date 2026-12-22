@@ -63,8 +63,8 @@ class SdCardFont {
   // scaleNum/scaleDen: every glyph record (width, height, bearings, advance) and bitmap is
   // scaled by this ratio as it enters the resident caches, and the style's line metrics at
   // load, so the renderer sees a font of the scaled size. 1/1 = the file as it is. Only 2-bit
-  // fonts are scaled; a 1-bit font ignores the ratio. Kerning values are not scaled (the CJK
-  // fonts this is for carry none).
+  // fonts are scaled; a 1-bit font ignores the ratio. Kerning and the shaper's positions
+  // scale too.
   // preferFlash: read through the copy in the inactive OTA slot (SdCardFontCache) when it holds
   // this very file; otherwise, and for any range the copy does not hold, the SD card is read.
   bool load(const char* path, bool isReaderFont = false, uint8_t scaleNum = 1, uint8_t scaleDen = 1,
@@ -367,6 +367,8 @@ class SdCardFont {
   // Nearest for bearings, ascender/descender and advances.
   int16_t scaledBearing(int16_t v) const;
   uint16_t scaleAdvance(uint16_t advanceFP) const;
+  // Kerning is 4.4 fixed point in an int8_t: a pair scaled past its range keeps the limit.
+  int8_t scaledKern(int8_t v) const;
   // The scaled glyph box: the source box's edges multiplied by the exact ratio and rounded
   // outward, so the ink keeps its scaled position inside it (never clipped, never shifted).
   struct ScaledBox {
