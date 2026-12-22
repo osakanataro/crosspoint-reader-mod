@@ -92,27 +92,28 @@ void EpubReaderFootnoteSelectActivity::loop() {
   const unsigned long now = millis();
   const bool repeat =
       mappedInput.getHeldTime() >= WORD_REPEAT_START_MS && now - lastHorizontalMoveTime >= WORD_REPEAT_INTERVAL_MS;
-  const bool moveLeft = mappedInput.wasPressed(MappedInputManager::Button::ScreenLeft) ||
-                        (repeat && mappedInput.isPressed(MappedInputManager::Button::ScreenLeft));
-  const bool moveRight = mappedInput.wasPressed(MappedInputManager::Button::ScreenRight) ||
-                         (repeat && mappedInput.isPressed(MappedInputManager::Button::ScreenRight));
-  const bool movePrev = moveLeft || mappedInput.wasPressed(MappedInputManager::Button::ScreenUp);
-  const bool moveNext = moveRight || mappedInput.wasPressed(MappedInputManager::Button::ScreenDown);
+  using Button = MappedInputManager::Button;
+  const Button towardPrev = verticalText ? Button::ScreenRight : Button::ScreenLeft;
+  const Button towardNext = verticalText ? Button::ScreenLeft : Button::ScreenRight;
+  const bool sidePrev = mappedInput.wasPressed(towardPrev) || (repeat && mappedInput.isPressed(towardPrev));
+  const bool sideNext = mappedInput.wasPressed(towardNext) || (repeat && mappedInput.isPressed(towardNext));
+  const bool movePrev = sidePrev || mappedInput.wasPressed(MappedInputManager::Button::ScreenUp);
+  const bool moveNext = sideNext || mappedInput.wasPressed(MappedInputManager::Button::ScreenDown);
   if (movePrev || moveNext) {
     bool needsUpdate = false;
     {
       RenderLock lock;
       if (!cursorActive) {
         cursorActive = true;
-        if (moveLeft || moveRight) lastHorizontalMoveTime = now;
+        if (sidePrev || sideNext) lastHorizontalMoveTime = now;
         needsUpdate = true;
       } else if (movePrev && selected > 0) {
         selected--;
-        if (moveLeft) lastHorizontalMoveTime = now;
+        if (sidePrev) lastHorizontalMoveTime = now;
         needsUpdate = true;
       } else if (moveNext && hasNext) {
         selected++;
-        if (moveRight) lastHorizontalMoveTime = now;
+        if (sideNext) lastHorizontalMoveTime = now;
         needsUpdate = true;
       }
     }

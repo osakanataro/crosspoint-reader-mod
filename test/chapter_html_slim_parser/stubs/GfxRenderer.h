@@ -77,12 +77,13 @@ class GfxRenderer {
     std::string text;
     EpdFontFamily::Style style;
     BidiUtils::BidiBaseDir direction;
+    int y;
   };
   // Every string drawText received, in order (a laid-out word's display form when it has one).
   mutable std::vector<TextDraw> textDraws;
-  void drawText(int, int x, int, const char* text, bool, EpdFontFamily::Style style,
+  void drawText(int, int x, int y, const char* text, bool, EpdFontFamily::Style style,
                 BidiUtils::BidiBaseDir direction = BidiUtils::BidiBaseDir::AUTO, int8_t = 0) const {
-    textDraws.push_back({x, text, style, direction});
+    textDraws.push_back({x, text, style, direction, y});
   }
   void drawText(int font, int x, int y, const LaidOutText& text, bool black, EpdFontFamily::Style style,
                 BidiUtils::BidiBaseDir baseDir = BidiUtils::BidiBaseDir::AUTO, int8_t tracking = 0) const {
@@ -203,8 +204,12 @@ class GfxRenderer {
     if (includeSpace) ensureSdCardFontReady(fontId, " ", mask);
     if (includeHyphen) ensureSdCardFontReady(fontId, "-", mask);
   }
-  void drawTextSideways(int, int, int, const char*, int, bool = true, EpdFontFamily::Style = EpdFontFamily::REGULAR,
-                        bool = false) const {}
+  // Every string drawTextSideways received, with the y it starts at.
+  mutable std::vector<std::pair<std::string, int>> sidewaysDraws;
+  void drawTextSideways(int, int, int y, const char* text, int, bool = true,
+                        EpdFontFamily::Style = EpdFontFamily::REGULAR, bool = false) const {
+    sidewaysDraws.emplace_back(text, y);
+  }
 
   bool resolveForDisplay(int, const char*, EpdFontFamily::Style, std::string&) const { return false; }
   inline static unsigned shapingMemoStarts = 0;

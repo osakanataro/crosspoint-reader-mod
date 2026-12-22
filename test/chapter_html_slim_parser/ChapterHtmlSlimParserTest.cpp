@@ -1871,6 +1871,52 @@ TEST_F(ChapterVerticalFontSizeTest, ColumnsOfMixedSizesKeepRoomForTheirRubyAndSt
   EXPECT_GT(previousPageColumns, 0);
 }
 
+// NotoSansJP at 18 pt: a 38 px cell under an ascender of 44, well past the em box.
+TEST_F(ChapterVerticalFontSizeTest, UprightGlyphsAndRubySitOnTheEmBoxBaseline) {
+  constexpr int kFont = 7;  // drawing takes font 0 for none
+  renderer.fontCells[0] = renderer.fontCells[kFont] = 38;
+  renderer.fontAscenders[kFont] = 44;
+  open("p", nullptr);
+  open("ruby", nullptr);
+  text("\xe6\x9b\xb8");  // 書
+  open("rt", nullptr);
+  text("\xe3\x81\x97");  // し
+  close("rt");
+  close("ruby");
+  close("p");
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 1u);
+  const auto& block = *lines[0]->getBlock();
+  block.render(renderer, kFont, 0, 100);
+  const int cellTop = 100 + block.wordYpos(0);
+  ASSERT_EQ(renderer.textDraws.size(), 2u);
+  // drawText adds the ascender: baselines 0.88 of the 38 px cell and of the 19 px ruby cell down.
+  // The one-glyph reading is centred on its base, so its cell starts 9 px below the base's.
+  EXPECT_EQ(renderer.textDraws[0].y + 44, cellTop + 33);
+  EXPECT_EQ(renderer.textDraws[1].y + 44, cellTop + 9 + 17);
+}
+
+TEST_F(ChapterVerticalFontSizeTest, OnlyALoneOpeningBracketIsDrawnFromHalfACellBack) {
+  open("p", nullptr);
+  text("\xe4\xb8\x80\xe3\x80\x8c\xe4\xba\x8c");  // 一「二
+  open("span", "text-orientation: sideways");
+  text(
+      "\xe3\x80\x8c"
+      "ab");
+  close("span");
+  close("p");
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 1u);
+  const auto& block = *lines[0]->getBlock();
+  ASSERT_EQ(block.wordCount(), 4u);
+  block.render(renderer, 7, 0, 0);  // drawing takes font 0 for none
+  const std::vector<std::pair<std::string, int>> expected = {{"\xe3\x80\x8c", block.wordYpos(1) - 4},
+                                                             {"\xe3\x80\x8c"
+                                                              "ab",
+                                                              block.wordYpos(3)}};
+  EXPECT_EQ(renderer.sidewaysDraws, expected);
+}
+
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");
   open("p", nullptr);

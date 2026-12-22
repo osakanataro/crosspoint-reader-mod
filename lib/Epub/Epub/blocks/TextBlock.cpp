@@ -356,6 +356,11 @@ int rubyRunSpan(const GfxRenderer& renderer, const int fontId, const char* ruby,
 // is the least that reads as two runs rather than one on a 1-bit panel; more than that
 // costs column space, which the ruby that needs separating is already short of.
 constexpr int RUBY_GROUP_GAP = 1;
+
+// Baseline of an upright glyph below the top of its cell. Japanese faces draw kanji in an em box
+// that reaches 0.88 em above the baseline. Their line metrics cannot place it: they differ by
+// face (NotoSansJP: 1.16 em above, 0.29 below).
+constexpr int uprightBaseline(const int cellWidth) { return (cellWidth * 88 + 50) / 100; }
 }  // namespace
 
 #ifdef INPUT_DIAG
@@ -460,11 +465,8 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int sectionFon
   int fontId = 0;
   int cellWidth = 0;
 
-  // Cell top -> the y drawText expects. drawText adds the ascender itself, and for a CJK
-  // face that reaches past the em box, dropping every glyph low in its cell until the last
-  // one of a column overlaps the status bar. Centring the line box in the cell pulls it back.
+  // Cell top -> the y drawText expects: drawText adds the ascender itself.
   int ascender = 0;
-  int lineBox = 0;
   int uprightYAdjust = 0;
   const auto selectFace = [&](const uint16_t i) {
     if (fontId != 0 && !wordFontData) return;  // one font for the whole column
@@ -473,8 +475,7 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int sectionFon
     fontId = face.fontId;
     cellWidth = face.cellWidth;
     ascender = renderer.getFontAscenderSize(fontId);
-    lineBox = ascender - renderer.getFontDescenderSize(fontId);
-    uprightYAdjust = (cellWidth - lineBox) / 2;
+    uprightYAdjust = uprightBaseline(cellWidth) - ascender;
   };
   if (numWords > 0) selectFace(0);
 
@@ -586,8 +587,10 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int sectionFon
     // 約物の二分アキ: layoutVerticalColumns gave this mark half a cell. The ink already sits
     // in one half of the em -- an opening bracket in the far half, a closing one in the near
     // half -- so a closing mark needs nothing and an opening mark is drawn from half a cell
-    // back, which lands its ink exactly in the shortened cell.
-    const auto halfKind = VerticalTextUtils::verticalHalfWidthKind(cp);
+    // back, which lands its ink exactly in the shortened cell. Only a mark on its own: a run
+    // that merely opens on one ("「abc" set sideways) is stacked at its full length.
+    const auto halfKind =
+        *p == '\0' ? VerticalTextUtils::verticalHalfWidthKind(cp) : VerticalTextUtils::HalfWidthKind::None;
     const int halfCell = cellWidth / 2;
     const int halfShift = halfKind == VerticalTextUtils::HalfWidthKind::Opening ? -halfCell : 0;
 
@@ -807,11 +810,9 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int sectionFon
             continue;
           }
 
-          // drawText always offsets by the full ascender, but a SUP glyph is half-scale, so
-          // centre the halved line box in the ruby cell the same way the body centres the
-          // full one -- otherwise the glyph lands an ascender's worth below its cell.
+          // drawText always offsets by the full ascender, even for a half-scale SUP glyph.
           int rubyDrawX = rubyX;
-          int rubyDrawY = rubyCursorY + (rubyCellWidth - lineBox / 2) / 2 - ascender / 2;
+          int rubyDrawY = rubyCursorY + uprightBaseline(rubyCellWidth) - ascender;
           if (rubyPunct != nullptr) {
             rubyDrawX += rubyCellWidth * rubyPunct->dxEighths / 8;
             rubyDrawY += rubyCellWidth * rubyPunct->dyEighths / 8;
