@@ -1766,6 +1766,21 @@ TEST_F(ChapterVerticalFontSizeTest, LongSidewaysRunsFitTheColumnInTheFontTheyAre
   EXPECT_EQ(seen, run + run);
 }
 
+TEST_F(ChapterVerticalFontSizeTest, SplittingLongSidewaysRunsReadsNoGlyphsOneByOne) {
+  renderer.sdFont = true;
+  std::string run;
+  while (static_cast<int>(run.size()) * 8 < parser.viewportHeight * 3) run += "abcdefgh";
+  for (const char* style : {"font-size: 1em", "font-size: 0.5em", "font-size: 2em"}) {
+    open("p", nullptr);
+    open("span", style);
+    text(run.c_str());
+    close("span");
+    close("p");
+  }
+  EXPECT_GT(columns().size(), 3u);
+  EXPECT_EQ(renderer.coldMeasurements, 0u);
+}
+
 TEST_F(ChapterVerticalFontSizeTest, SpacesTakeTheSizeOfTheElementTheyAreIn) {
   open("p", nullptr);
   text("ab ");

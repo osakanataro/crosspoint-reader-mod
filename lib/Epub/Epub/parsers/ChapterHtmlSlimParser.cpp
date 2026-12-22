@@ -1393,11 +1393,21 @@ void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFam
   // a size of at most 3x is under 5x, so a run this short fits whatever is found: ordinary words
   // resolve nothing here.
   const int columnHeight = openBlockColumnHeight();
+  // The paragraph's advances are only loaded once it is laid out: measured before that, every
+  // character of every attempt below would be a card read of its own.
+  const auto prepareAdvances = [&](const int font) {
+    if (viewportHeight > 0 && renderer.isSdCardFont(font)) {
+      renderer.ensureSdCardFontReady(font, token.c_str(),
+                                     static_cast<uint8_t>(1u << (static_cast<uint8_t>(fontStyle) & 0x03)));
+    }
+  };
+  prepareAdvances(fontId);
   int runFontId = fontId;
   if (viewportHeight > 0 && renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) * 6 > columnHeight) {
     // Ask for the slot, not the CSS size: once the slots run out the nearest one stands in.
     const uint8_t slot = currentSizeSlot();
     runFontId = fontIdForScale(slot != 0 ? currentTextBlock->sizeSlotScale(slot) : currentBlockScale());
+    if (runFontId != fontId) prepareAdvances(runFontId);
   }
   if (viewportHeight <= 0 || renderer.getTextAdvanceX(runFontId, token.c_str(), fontStyle) <= columnHeight) {
     currentTextBlock->addVerticalToken(std::move(token), fontStyle, kSideways, visibleOffset);
