@@ -587,10 +587,10 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int sectionFon
     // 約物の二分アキ: layoutVerticalColumns gave this mark half a cell. The ink already sits
     // in one half of the em -- an opening bracket in the far half, a closing one in the near
     // half -- so a closing mark needs nothing and an opening mark is drawn from half a cell
-    // back, which lands its ink exactly in the shortened cell. Only a mark on its own: a run
-    // that merely opens on one ("「abc" set sideways) is stacked at its full length.
+    // back, which lands its ink exactly in the shortened cell. A run that merely opens on one
+    // ("「abc" set sideways) and a mark turned by CSS keep their full length.
     const auto halfKind =
-        *p == '\0' ? VerticalTextUtils::verticalHalfWidthKind(cp) : VerticalTextUtils::HalfWidthKind::None;
+        *p == '\0' && !flipped ? VerticalTextUtils::verticalHalfWidthKind(cp) : VerticalTextUtils::HalfWidthKind::None;
     const int halfCell = cellWidth / 2;
     const int halfShift = halfKind == VerticalTextUtils::HalfWidthKind::Opening ? -halfCell : 0;
 

@@ -1904,16 +1904,21 @@ TEST_F(ChapterVerticalFontSizeTest, OnlyALoneOpeningBracketIsDrawnFromHalfACellB
       "\xe3\x80\x8c"
       "ab");
   close("span");
+  text("\xe4\xb8\x89");  // 三
+  open("span", "text-orientation: sideways");
+  text("\xe3\x80\x9a");  // 〚, upright without the span
+  close("span");
   close("p");
   const auto lines = columns();
   ASSERT_EQ(lines.size(), 1u);
   const auto& block = *lines[0]->getBlock();
-  ASSERT_EQ(block.wordCount(), 4u);
+  ASSERT_EQ(block.wordCount(), 6u);
   block.render(renderer, 7, 0, 0);  // drawing takes font 0 for none
   const std::vector<std::pair<std::string, int>> expected = {{"\xe3\x80\x8c", block.wordYpos(1) - 4},
                                                              {"\xe3\x80\x8c"
                                                               "ab",
-                                                              block.wordYpos(3)}};
+                                                              block.wordYpos(3)},
+                                                             {"\xe3\x80\x9a", block.wordYpos(5)}};
   EXPECT_EQ(renderer.sidewaysDraws, expected);
 }
 
