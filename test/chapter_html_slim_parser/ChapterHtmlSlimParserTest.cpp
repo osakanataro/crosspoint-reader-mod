@@ -1766,6 +1766,69 @@ TEST_F(ChapterVerticalFontSizeTest, LongSidewaysRunsFitTheColumnInTheFontTheyAre
   EXPECT_EQ(seen, run + run);
 }
 
+TEST_F(ChapterVerticalFontSizeTest, SpacesTakeTheSizeOfTheElementTheyAreIn) {
+  open("p", nullptr);
+  text("ab ");
+  open("span", "font-size: 2em");
+  text("cd ef");
+  close("span");
+  text(" gh");
+  close("p");
+  std::vector<int> spaces;
+  for (const auto* line : columns()) {
+    const auto& block = *line->getBlock();
+    for (uint16_t i = 0; i < block.wordCount(); ++i) {
+      if (std::string(block.wordText(i)) == " ") spaces.push_back(block.wordFontId(i, 0));
+    }
+  }
+  EXPECT_EQ(spaces, (std::vector<int>{0, 1200, 0}));
+}
+
+TEST_F(ChapterVerticalFontSizeTest, SidewaysRunsFitInsideTheBlocksInsetsAndTheirSubstituteSlot) {
+  std::string run;
+  while (static_cast<int>(run.size()) * 8 < parser.viewportHeight * 2) run += "abcd";
+  open("p", "padding-top: 8px; padding-bottom: 8px");
+  // Three sizes fill the slots; the fourth is laid out in the nearest one, 0.75em.
+  for (const char* style : {"font-size: 0.75em", "font-size: 1.5em", "font-size: 2em"}) {
+    open("span", style);
+    text("\xe4\xb8\x80");
+    close("span");
+  }
+  open("span", "font-size: 0.5em");
+  text(run);
+  close("span");
+  close("p");
+  std::string seen;
+  for (const auto* line : columns()) {
+    const auto& block = *line->getBlock();
+    for (uint16_t i = 0; i < block.wordCount(); ++i) {
+      const auto face = block.verticalFace(renderer, 0, i);
+      EXPECT_LE(line->yPos + block.wordYpos(i) + block.verticalExtent(renderer, i, face), parser.viewportHeight - 8);
+      if (block.wordText(i)[0] >= 'a' && block.wordText(i)[0] <= 'z') {
+        EXPECT_EQ(face.fontId, 1075);
+        seen += block.wordText(i);
+      }
+    }
+  }
+  EXPECT_EQ(seen, run);
+}
+
+TEST_F(ChapterVerticalFontSizeTest, ColumnsOverTheStackBufferKeepTheirWordFonts) {
+  parser.viewportHeight = 1600;
+  open("p", nullptr);
+  open("span", "font-size: 0.5em");
+  for (int i = 0; i < 150; ++i) text("\xe4\xb8\x80");
+  close("span");
+  text("\xe4\xba\x8c");
+  close("p");
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 1u);
+  const auto& block = *lines[0]->getBlock();
+  ASSERT_EQ(block.wordCount(), 151u);
+  EXPECT_EQ(block.verticalFace(renderer, 0, 149).cellWidth, 4);
+  EXPECT_EQ(block.verticalFace(renderer, 0, 150).cellWidth, 8);
+}
+
 TEST_F(ChapterVerticalFontSizeTest, ColumnsOfMixedSizesKeepRoomForTheirRubyAndStayOnThePage) {
   const int bodyGap = parser.verticalColumnSpacing();
   for (int i = 0; i < 60; ++i) {

@@ -49,6 +49,7 @@ class ChapterHtmlSlimParser {
   // Held rather than emitted on sight so leading and trailing runs stay collapsed away — it is
   // spent only when another word actually follows within the same block. See flushPartWordBuffer.
   bool pendingVerticalWhitespace = false;
+  uint8_t pendingVerticalWhitespaceSlot = 0;  // the size of the element the space is in
   std::unique_ptr<ParsedText> currentTextBlock = nullptr;
   // Ruby text state
   bool inRuby = false;
@@ -348,10 +349,11 @@ class ChapterHtmlSlimParser {
   int prepareBlockFont(ParsedText& text, float scale);
   float currentInlineScale() const;
   float currentBlockScale() const;
-  float currentTextScale() const;
   uint8_t currentSizeSlot();
   // Vertical (tategaki) analogue of addLineToPage: places a laid-out column at the current
   // right-to-left X cursor, starting a new page when the cursor runs off the left edge.
+  uint16_t columnHeightFor(const BlockStyle& style) const;
+  uint16_t openBlockColumnHeight() const;
   void layoutCurrentColumns(uint16_t columnHeight, bool includeLastColumn);
   void addColumnToPage(std::unique_ptr<TextBlock> column, uint32_t visibleOffset, int width);
   static EpdFontFamily::Style fontStyleForTextDecoration(CssTextDecoration decoration);

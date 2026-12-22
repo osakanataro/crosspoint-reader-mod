@@ -72,6 +72,8 @@ class SdCardFont {
   // True while reads are served from the flash copy (a read failure turns it off for good).
   bool usingFlash() const { return useFlash_; }
   size_t flashPayloadBytes() const { return flashPayloadBytes_; }
+  // Only 2-bit fonts can be drawn scaled (see load()).
+  bool canScale() const { return styleCount_ > 0 && styles_[0].header.is2Bit; }
 
   // Pre-read glyphs needed for the given UTF-8 text from SD card.
   // styleMask: bitmask of styles to prewarm (bit 0=regular, 1=bold, 2=italic, 3=bolditalic).

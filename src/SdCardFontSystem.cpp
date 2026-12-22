@@ -661,7 +661,7 @@ int SdCardFontSystem::resolveVariant(const int fontId, const float scale, const 
     }
     const uint8_t largest = largestPointSize(*family);
     const int enlarged = std::min(static_cast<int>(target + 0.5f), largest * MAX_ENLARGE);
-    if (enlarge && enlarged > largest && enlarged <= UINT8_MAX) {
+    if (enlarge && manager_.readerFontCanScale() && enlarged > largest && enlarged <= UINT8_MAX) {
       chosen = static_cast<uint8_t>(enlarged);
       source = largest;
     }

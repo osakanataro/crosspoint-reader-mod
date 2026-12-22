@@ -101,6 +101,10 @@ SdCardFontManager::CacheCandidate SdCardFontManager::cacheCandidate(const SdCard
   return out;
 }
 
+bool SdCardFontManager::readerFontCanScale() const {
+  return !loaded_.empty() && loaded_.front().font && loaded_.front().font->canScale();
+}
+
 bool SdCardFontManager::readerFontFromFlash() const { return !loaded_.empty() && loaded_.front().font->usingFlash(); }
 
 bool SdCardFontManager::loadFamily(const SdCardFontFamilyInfo& family, GfxRenderer& renderer, uint8_t pointSize,

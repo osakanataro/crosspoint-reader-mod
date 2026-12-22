@@ -946,8 +946,13 @@ template <typename WordIndexAt>
 bool ParsedText::attachWordFonts(TextBlock& block, const int fontId, const size_t count,
                                  const WordIndexAt& wordIndexAt) const {
   int32_t fonts[TextBlock::MAX_WORD_FONTS] = {};
-  uint8_t slots[128];
-  if (count > sizeof(slots)) return true;  // pathological line: keep the block font
+  uint8_t shortSlots[128];
+  std::unique_ptr<uint8_t[]> longSlots;
+  if (count > sizeof(shortSlots)) {
+    longSlots = makeUniqueNoThrow<uint8_t[]>(count);
+    if (!longSlots) return false;
+  }
+  uint8_t* const slots = longSlots ? longSlots.get() : shortSlots;
   bool mixed = false;
   for (size_t i = 0; i < count; ++i) {
     const size_t word = wordIndexAt(i);

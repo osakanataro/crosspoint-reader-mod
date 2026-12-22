@@ -105,7 +105,8 @@ namespace {
 //   are drawn enlarged in both writing modes.
 // v85: Kerning and shaped positions scale with an enlarged font, and long sideways runs split by
 //   the font they are drawn in.
-constexpr uint8_t SECTION_FILE_VERSION = 85;
+// v86: Spaces in a sized span take its size, and sideways runs split inside the block's insets.
+constexpr uint8_t SECTION_FILE_VERSION = 86;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

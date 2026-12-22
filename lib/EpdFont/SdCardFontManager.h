@@ -44,6 +44,7 @@ class SdCardFontManager {
 
   // True when the reader-size font reads from the flash copy.
   bool readerFontFromFlash() const;
+  bool readerFontCanScale() const;
 
   // Additively load the .cpfont of `family` at the exact physical `pointSize`
   // (used for size-matched CJK UI fallback alongside the reader-size font).

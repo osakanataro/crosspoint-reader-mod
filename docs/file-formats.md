@@ -102,6 +102,12 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 86 (OST fork)
+
+Same layout as version 85. In vertical text, a space inside a sized span takes that
+span's size, and long sideways runs are split to fit inside the block's top and
+bottom insets.
+
 ### Version 85 (OST fork)
 
 Same layout as version 84. Kerning and shaped glyph positions now scale with an
@@ -491,7 +497,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 85
+#define EXPECTED_VERSION 86
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
@@ -672,12 +678,23 @@ struct FootnoteEntry {
     char href[FOOTNOTE_HREF_LEN];
 };
 
+struct PageLink {
+    char href[FOOTNOTE_HREF_LEN];
+    s16 x;
+    s16 y;
+    s16 width;
+    s16 height;
+};
+
 struct Page {
     u16 elementCount;
     PageElement elements[elementCount] [[inline]];
 
     u16 footnoteCount;
     FootnoteEntry footnotes[footnoteCount];
+
+    u16 linkCount;
+    PageLink links[linkCount];
 };
 
 struct AnchorEntry {
