@@ -899,8 +899,7 @@ void ChapterHtmlSlimParser::cancelDropCapToWord() {
 
 void ChapterHtmlSlimParser::layoutCurrentBlock(const bool includeLastLine) {
   if (stopRequested) return;
-  const int layoutFontId = prepareBlockFont(
-      *currentTextBlock, inlineSize.valid ? inlineSize.scale : currentTextBlock->getBlockStyle().fontScale);
+  const int layoutFontId = prepareBlockFont(*currentTextBlock, currentBlockScale());
   const int horizontalInset = currentTextBlock->getBlockStyle().totalHorizontalInset();
   const uint16_t effectiveWidth =
       (horizontalInset < viewportWidth) ? static_cast<uint16_t>(viewportWidth - horizontalInset) : viewportWidth;
@@ -938,8 +937,14 @@ void ChapterHtmlSlimParser::layoutDropCapLines(
   const EpdFontFamily::Style capStyle = dropCap.bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   dropCap = DropCapState{};
 
-  // Enlarging the family's largest built-in size keeps outlines smoothest.
-  const int capFontId = fontIdFor(3.0f, currentTextBlock->getBlockStyle().fontFamily);
+  // Enlarging the family's largest installed size keeps outlines smoothest; an enlarged variant
+  // would be scaled twice.
+  int capFontId = 0;
+  if (const uint32_t family = currentTextBlock->getBlockStyle().fontFamily; family != 0) {
+    capFontId = renderer.resolveFontFamily(family, 3.0f);
+  }
+  if (capFontId == 0) capFontId = renderer.resolveInstalledFontVariant(fontId, 3.0f);
+  if (capFontId == 0) capFontId = fontId;
   const int lineHeight = renderer.getLineHeight(layoutFontId, lineCompression);
   const int ascender = renderer.getFontAscenderSize(layoutFontId);
   int32_t advanceFP = 0;
@@ -1121,7 +1126,9 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     // Per-token visible-offset tracking is not implemented for this path (see
     // addColumnToPage for the page-granularity fallback used instead).
     const size_t firstToken = currentTextBlock->size();
+    const uint8_t sizeSlot = currentSizeSlot();
     flushPartWordBufferVertical(fontStyle);
+    if (sizeSlot != 0) currentTextBlock->setSizeSlotFrom(firstToken, sizeSlot);
     if (insideFootnoteLink) {
       if (!currentTextBlock->linkTargetMatches(currentFootnoteLinkId, currentFootnote.href)) {
         currentFootnoteLinkId = currentTextBlock->addLinkTarget(currentFootnote.href);
@@ -1136,23 +1143,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
       }
       linkId = currentFootnoteLinkId;
     }
-    // Inline font-size spans size their words apart from the block.
-    float inlineScale = 0.0f;
-    for (const auto& entry : inlineStyleStack) {
-      if (!entry.hasFontScale) continue;
-      const float base = inlineScale > 0.0f ? inlineScale : currentTextBlock->getBlockStyle().fontScale;
-      inlineScale = entry.fontScaleRem ? entry.fontScale : base * entry.fontScale;
-    }
-    // The paragraph's first word picks the block's family; words in another family get a slot.
-    BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
-    if (currentTextBlock->isEmpty() || listItemBulletOnly) blockStyle.fontFamily = effectiveFontFamily;
-    uint8_t sizeSlot = 0;
-    if ((inlineScale > 0.0f && (inlineSize.valid || inlineScale != blockStyle.fontScale)) ||
-        effectiveFontFamily != blockStyle.fontFamily) {
-      const float scale = inlineScale > 0.0f ? std::clamp(inlineScale, 0.5f, 3.0f)
-                                             : (inlineSize.valid ? inlineSize.scale : blockStyle.fontScale);
-      sizeSlot = currentTextBlock->sizeSlotFor(scale, effectiveFontFamily);
-    }
+    const uint8_t sizeSlot = currentSizeSlot();
     const size_t wordIndex = currentTextBlock->size();
     currentTextBlock->addWord(partWordBuffer, fontStyle, false, nextWordContinues, partWordVisibleOffset, linkId,
                               sizeSlot, effectivePreserveWhitespace);
@@ -1169,6 +1160,39 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
   partWordBufferIndex = 0;
   nextWordContinues = false;
   listItemBulletOnly = false;
+}
+
+// The open spans' combined font-size as a multiple of the body size; 0 when none sets one.
+float ChapterHtmlSlimParser::currentInlineScale() const {
+  float inlineScale = 0.0f;
+  for (const auto& entry : inlineStyleStack) {
+    if (!entry.hasFontScale) continue;
+    const float base = inlineScale > 0.0f ? inlineScale : currentTextBlock->getBlockStyle().fontScale;
+    inlineScale = entry.fontScaleRem ? entry.fontScale : base * entry.fontScale;
+  }
+  return inlineScale;
+}
+
+// The block's own size: a span wrapping all of its text counts as the block's font-size.
+float ChapterHtmlSlimParser::currentBlockScale() const {
+  return inlineSize.valid ? inlineSize.scale : currentTextBlock->getBlockStyle().fontScale;
+}
+
+// The size slot of the words being flushed, in either writing mode: 0 when they follow their
+// block, a slot when an inline font-size or another family sets them apart from it.
+uint8_t ChapterHtmlSlimParser::currentSizeSlot() {
+  const float inlineScale = currentInlineScale();
+  // Vertical text keeps the reader font: an embedded one may lack the vertical forms.
+  const uint32_t family = isVertical ? 0 : effectiveFontFamily;
+  // The paragraph's first word picks the block's family; words in another family get a slot.
+  BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
+  if (currentTextBlock->isEmpty() || listItemBulletOnly) blockStyle.fontFamily = family;
+  if (!(inlineScale > 0.0f && (inlineSize.valid || inlineScale != blockStyle.fontScale)) &&
+      family == blockStyle.fontFamily) {
+    return 0;
+  }
+  const float scale = inlineScale > 0.0f ? std::clamp(inlineScale, 0.5f, 3.0f) : currentBlockScale();
+  return currentTextBlock->sizeSlotFor(scale, family);
 }
 
 // Attach bouten to a word the horizontal path just added, as a synthetic ruby annotation.
@@ -1363,7 +1387,12 @@ void ChapterHtmlSlimParser::flushPartWordBufferVertical(const EpdFontFamily::Sty
 void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFamily::Style fontStyle,
                                              uint32_t visibleOffset) {
   constexpr auto kSideways = VerticalTextUtils::VerticalBehavior::Sideways;
-  if (viewportHeight <= 0 || renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) <= viewportHeight) {
+  // Measured in the body font against a column shortened by the text's scale: no sized font has
+  // to be loaded here. The 4% covers the sized font's rounding to a whole point size.
+  const float inlineScale = currentInlineScale();
+  const float scale = inlineScale > 0.0f ? inlineScale : currentBlockScale();
+  const int columnHeight = scale == 1.0f ? viewportHeight : static_cast<int>(viewportHeight / (scale * 1.04f));
+  if (viewportHeight <= 0 || renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) <= columnHeight) {
     currentTextBlock->addVerticalToken(std::move(token), fontStyle, kSideways, visibleOffset);
     return;
   }
@@ -1380,7 +1409,7 @@ void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFam
     while (pieceEnd < token.size()) {
       const size_t next = nextCharEnd(pieceEnd);
       if (renderer.getTextAdvanceX(fontId, token.substr(pieceStart, next - pieceStart).c_str(), fontStyle) >
-          viewportHeight) {
+          columnHeight) {
         break;
       }
       lastFitting = next;
@@ -3729,12 +3758,7 @@ void ChapterHtmlSlimParser::maybeSoftFlushTextBlock() {
     const int verticalInset = columnStyle.topInset() + columnStyle.bottomInset();
     const uint16_t effectiveHeight =
         (verticalInset < viewportHeight) ? static_cast<uint16_t>(viewportHeight - verticalInset) : viewportHeight;
-    currentTextBlock->layoutVerticalColumns(
-        renderer, fontId, effectiveHeight,
-        [this](std::unique_ptr<TextBlock> column, const uint32_t offset) {
-          addColumnToPage(std::move(column), offset);
-        },
-        &verticalCellWidthMemo, false, characterSpacing);
+    layoutCurrentColumns(effectiveHeight, /*includeLastColumn=*/false);
     if (currentTextBlock->hadDroppedWords()) layoutOom = true;
     return;
   }
@@ -4436,14 +4460,17 @@ int ChapterHtmlSlimParser::verticalColumnWidth() const {
   return std::max(1, renderer.getCjkCellWidth(fontId));
 }
 
-int ChapterHtmlSlimParser::verticalColumnSpacing() const {
-  const int width = verticalColumnWidth();
+int ChapterHtmlSlimParser::verticalColumnSpacing() const { return verticalColumnSpacing(verticalColumnWidth()); }
+
+int ChapterHtmlSlimParser::verticalColumnSpacing(const int width) const {
   const int pitch = static_cast<int>(width * VERTICAL_COLUMN_PITCH_EM * lineCompression + 0.5f);
   // A gap of at least one pixel even if a setting combination rounds the pitch down to the cell.
   return std::max(1, pitch - width);
 }
 
-int ChapterHtmlSlimParser::verticalRubyReserve() const {
+int ChapterHtmlSlimParser::verticalRubyReserve() const { return verticalRubyReserve(verticalColumnWidth()); }
+
+int ChapterHtmlSlimParser::verticalRubyReserve(const int columnWidth) const {
   // Ruby in vertical writing is set beside its column, to the right (JLREQ 3.3). The gap between
   // columns carries it for every column but the first, whose ruby lands outside the text area and
   // is clipped by the screen edge -- the readings on a page's first column simply went missing
@@ -4453,12 +4480,26 @@ int ChapterHtmlSlimParser::verticalRubyReserve() const {
   // width inside the viewport cost a whole column: at 18 pt the ruby cell is 19 px and the page
   // held 9 columns up to a reserve of 18, so 19 dropped it to 8 -- an 11% loss of text per page
   // for one pixel (measured 2026-09-11, viewport 512, pitch 57).
-  const int rubyWidth = verticalColumnWidth() / 2;
+  const int rubyWidth = columnWidth / 2;
   const int covered = rightMargin;
   return rubyWidth > covered ? rubyWidth - covered : 0;
 }
 
-void ChapterHtmlSlimParser::addColumnToPage(std::unique_ptr<TextBlock> column, const uint32_t visibleOffset) {
+void ChapterHtmlSlimParser::layoutCurrentColumns(const uint16_t columnHeight, const bool includeLastColumn) {
+  const int layoutFontId = prepareBlockFont(*currentTextBlock, currentBlockScale());
+  currentTextBlock->layoutVerticalColumns(
+      renderer, layoutFontId, columnHeight,
+      [this](std::unique_ptr<TextBlock> column, const uint32_t offset, const uint16_t width) {
+        addColumnToPage(std::move(column), offset, width);
+      },
+      layoutFontId == fontId ? &verticalCellWidthMemo : nullptr, includeLastColumn, characterSpacing);
+}
+
+// The cursor (currentPageNextX) is where a body-width column's left edge goes. A column of
+// another width keeps that column's right edge, moved by what its own size asks beyond (or
+// below) the body's gap: its ruby hangs in the gap on its right.
+void ChapterHtmlSlimParser::addColumnToPage(std::unique_ptr<TextBlock> column, const uint32_t visibleOffset,
+                                            const int width) {
   // Column occupies one full-width cell plus the gap that carries the line-spacing setting.
   const int columnWidth = verticalColumnWidth();
   const int columnSpacing = verticalColumnSpacing();
@@ -4488,8 +4529,16 @@ void ChapterHtmlSlimParser::addColumnToPage(std::unique_ptr<TextBlock> column, c
     verticalCursorPageIndex = completedPageCount;
   }
 
-  // Columns advance right-to-left; a new page starts once the cursor passes the left edge.
-  if (currentPageNextX < 0) {
+  const auto columnLeft = [&]() {
+    const bool firstOnPage = currentPageNextX == viewportWidth - columnWidth - verticalRubyReserve();
+    const int shift = firstOnPage ? std::max(0, verticalRubyReserve(width) - verticalRubyReserve())
+                                  : verticalColumnSpacing(width) - columnSpacing;
+    const int left = currentPageNextX + columnWidth - shift - width;
+    return firstOnPage ? std::max(0, left) : left;
+  };
+
+  // Columns advance right-to-left; a new page starts once a column would pass the left edge.
+  if (columnLeft() < 0) {
     // The column's first character, carried from addVerticalToken, starts the next page.
     setCurrentPageVisibleOffset(visibleOffset);
     completeCurrentPage();
@@ -4498,6 +4547,7 @@ void ChapterHtmlSlimParser::addColumnToPage(std::unique_ptr<TextBlock> column, c
     verticalCursorPageIndex = completedPageCount;
   }
   setCurrentPageVisibleOffset(visibleOffset);
+  const auto left = static_cast<int16_t>(columnLeft());
 
   wordsExtractedInBlock += column->wordCount();
   auto footnoteIt = pendingFootnotes.begin();
@@ -4511,19 +4561,19 @@ void ChapterHtmlSlimParser::addColumnToPage(std::unique_ptr<TextBlock> column, c
   // Link spans run down the column (see layoutVerticalColumns); the rectangle is the column's
   // cell width across. Ruby beside the column is not part of the target.
   for (const auto& link : column->takeLinkSpans()) {
-    if (!currentPage->addLink(link.href, currentPageNextX, static_cast<int16_t>(yOffset + link.x),
-                              static_cast<int16_t>(columnWidth), link.width)) {
+    if (!currentPage->addLink(link.href, left, static_cast<int16_t>(yOffset + link.x), static_cast<int16_t>(width),
+                              link.width)) {
       LOG_DBG("EHP", "Dropped page link: %.48s", link.href);
     }
   }
-  auto pageLine = makeUniqueNoThrow<PageLine>(std::move(column), currentPageNextX, yOffset);
+  auto pageLine = makeUniqueNoThrow<PageLine>(std::move(column), left, yOffset);
   if (!pageLine) {
     LOG_ERR("EHP", "OOM: PageLine (column)");
     layoutOom = true;
     return;
   }
   currentPage->elements.push_back(std::move(pageLine));
-  currentPageNextX -= static_cast<int16_t>(columnWidth + columnSpacing);
+  currentPageNextX = static_cast<int16_t>(left - columnSpacing - columnWidth);
 }
 
 void ChapterHtmlSlimParser::makePages(const bool includeLastLine, const bool paragraphEnd) {
@@ -4559,12 +4609,7 @@ void ChapterHtmlSlimParser::makePages(const bool includeLastLine, const bool par
     const int verticalInset = blockStyle.topInset() + blockStyle.bottomInset();
     const uint16_t effectiveHeight =
         (verticalInset < viewportHeight) ? static_cast<uint16_t>(viewportHeight - verticalInset) : viewportHeight;
-    currentTextBlock->layoutVerticalColumns(
-        renderer, fontId, effectiveHeight,
-        [this](std::unique_ptr<TextBlock> column, const uint32_t offset) {
-          addColumnToPage(std::move(column), offset);
-        },
-        &verticalCellWidthMemo, includeLastLine, characterSpacing);
+    layoutCurrentColumns(effectiveHeight, includeLastLine);
     if (currentTextBlock->hadDroppedWords()) {
       layoutOom = true;
     }

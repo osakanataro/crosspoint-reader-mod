@@ -150,6 +150,8 @@ class InputDiag {
   // switched on is unreadable without knowing which of "no candidate", "copy invalid" or
   // "copy failed" it was.
   static void noteFontCopy(const char* line);
+  // A CSS-sized variant of the reader font: loaded, or skipped so the text keeps the reader size.
+  static void noteFontVariant(uint8_t pointSize, bool loaded, uint32_t maxAlloc);
 
   // The geometry a vertical page was actually laid out with: the full-width cell, the column
   // pitch (cell + gap), the ruby reserve at the right edge, the viewport, and how many columns
@@ -273,6 +275,7 @@ class InputDiag {
   static void noteFontChoice(const char*, uint8_t, uint8_t, uint32_t, uint32_t, bool, uint32_t, uint8_t, uint8_t) {}
   static void notePrewarmBudget(uint32_t, uint32_t, uint32_t) {}
   static void noteSdClock(uint32_t) {}
+  static void noteFontVariant(uint8_t, bool, uint32_t) {}
   static void noteFontCopy(const char*) {}
   static void noteVerticalLayout(uint16_t, uint16_t, uint16_t, uint16_t, uint16_t) {}
   static void noteLayoutGiveUp(uint8_t, uint32_t) {}

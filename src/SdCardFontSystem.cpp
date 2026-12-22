@@ -212,7 +212,10 @@ void SdCardFontSystem::begin(GfxRenderer& renderer, const EpdFontFamily& small, 
   FontVariantProvider provider;
   provider.ctx = this;
   provider.resolve = [](void* ctx, const int fontId, const float scale) {
-    return static_cast<SdCardFontSystem*>(ctx)->resolveVariant(fontId, scale);
+    return static_cast<SdCardFontSystem*>(ctx)->resolveVariant(fontId, scale, /*enlarge=*/true);
+  };
+  provider.resolveInstalled = [](void* ctx, const int fontId, const float scale) {
+    return static_cast<SdCardFontSystem*>(ctx)->resolveVariant(fontId, scale, /*enlarge=*/false);
   };
   provider.load = [](void* ctx, const int fontId) {
 #if CROSSPOINT_VECTOR_FONTS
@@ -611,7 +614,15 @@ void SdCardFontSystem::restoreBuiltinUiFonts(GfxRenderer& renderer) {
   }
 }
 
-int SdCardFontSystem::resolveVariant(const int fontId, const float scale) {
+namespace {
+uint8_t largestPointSize(const SdCardFontFamilyInfo& family) {
+  uint8_t largest = 0;
+  for (const auto& file : family.files) largest = std::max(largest, file.pointSize);
+  return largest;
+}
+}  // namespace
+
+int SdCardFontSystem::resolveVariant(const int fontId, const float scale, const bool enlarge) {
   if (const int builtin = builtinReaderFontVariant(fontId, scale); builtin != 0) {
     return renderer_->getFontMap().count(builtin) ? builtin : 0;
   }
@@ -631,10 +642,11 @@ int SdCardFontSystem::resolveVariant(const int fontId, const float scale) {
 
   // Pick among the sizes installed for the family: shrinking takes the largest size at or
   // below the target so small print never rounds back up to body size; growing takes the
-  // nearest.
+  // nearest, and past the largest file enlarges that one.
   const uint8_t base = manager_.currentPointSize();
   const float target = base * scale;
   uint8_t chosen = base;
+  uint8_t source = 0;
   if (scale < 1.0f) {
     uint8_t atOrBelow = 0;
     uint8_t smallest = base;
@@ -647,10 +659,16 @@ int SdCardFontSystem::resolveVariant(const int fontId, const float scale) {
     for (const auto& file : family->files) {
       if (std::fabs(file.pointSize - target) < std::fabs(chosen - target)) chosen = file.pointSize;
     }
+    const uint8_t largest = largestPointSize(*family);
+    const int enlarged = std::min(static_cast<int>(target + 0.5f), largest * MAX_ENLARGE);
+    if (enlarge && enlarged > largest && enlarged <= UINT8_MAX) {
+      chosen = static_cast<uint8_t>(enlarged);
+      source = largest;
+    }
   }
   if (chosen == base) return fontId;
   const int id = variantFontId(fontId, chosen);
-  return loadCpfontVariant(*family, chosen, id) ? id : 0;
+  return loadCpfontVariant(*family, chosen, id, source) ? id : 0;
 }
 
 bool SdCardFontSystem::loadVariant(const int fontId) {
@@ -674,11 +692,17 @@ bool SdCardFontSystem::loadVariant(const int fontId) {
       return loadCpfontVariant(*family, file.pointSize, fontId);
     }
   }
+  const uint8_t largest = largestPointSize(*family);
+  for (int pointSize = largest + 1; pointSize <= std::min(largest * MAX_ENLARGE, UINT8_MAX); ++pointSize) {
+    if (variantFontId(readerFontId, static_cast<uint8_t>(pointSize)) == fontId) {
+      return loadCpfontVariant(*family, static_cast<uint8_t>(pointSize), fontId, largest);
+    }
+  }
   return false;
 }
 
-bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, const uint8_t pointSize,
-                                         const int fontId) {
+bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, const uint8_t pointSize, const int fontId,
+                                         const uint8_t sourcePointSize) {
   for (auto& variant : cpfontVariants_) {
     if (variant.fontId == fontId) {
       variant.lastUse = ++variantClock_;
@@ -687,12 +711,14 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
   }
   // UI fallback sizes stay resident and must not enter the variant eviction list.
   if (manager_.getFontId(family.name, pointSize) == fontId) return true;
-  // Each size keeps its interval tables resident (small for Latin, tens of KB for broad
-  // CJK subsets), so skip it on a tight heap: the text then stays at the reader size.
-  static constexpr size_t MIN_VARIANT_FREE_BLOCK = 48 * 1024;
+  // Skip it on a tight heap: the text then stays at the reader size. Sizes of one family
+  // share their interval tables when the coverage matches (SdCardFont's SharedIntervals), so a
+  // variant mostly costs its glyph caches; loading itself fails cleanly when a table does not fit.
+  static constexpr size_t MIN_VARIANT_FREE_BLOCK = 16 * 1024;
   if (ESP.getMaxAllocHeap() < MIN_VARIANT_FREE_BLOCK) {
     LOG_DBG("SDFS", "Skipping %upt variant: largest free block %u", pointSize,
             static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    InputDiag::noteFontVariant(pointSize, false, ESP.getMaxAllocHeap());
     return false;
   }
   if (cpfontVariants_.size() >= MAX_CPFONT_VARIANTS) {
@@ -701,7 +727,9 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
     manager_.unloadFont(*renderer_, oldest->fontId);
     cpfontVariants_.erase(oldest);
   }
-  if (!manager_.loadFamilyVariant(family, *renderer_, pointSize, fontId)) return false;
+  const bool loaded = manager_.loadFamilyVariant(family, *renderer_, pointSize, fontId, nullptr, sourcePointSize);
+  InputDiag::noteFontVariant(pointSize, loaded, ESP.getMaxAllocHeap());
+  if (!loaded) return false;
   cpfontVariants_.push_back({fontId, ++variantClock_});
   LOG_DBG("SDFS", "Loaded %s %upt variant (heap free %u)", family.name.c_str(), pointSize,
           static_cast<unsigned>(ESP.getFreeHeap()));

@@ -186,7 +186,6 @@ bool ClipSelectionActivity::extractWords() {
       size_t rtlWordCount = 0;
       const int lineFont = TextBlock::renderFontId(renderer, block->blockFontId(fontId), fontId);
       const int rubyShift = block->getRubyShift(renderer.getFontAscenderSize(lineFont));
-      const int verticalCell = block->vertical() ? block->verticalCellWidth(renderer, lineFont) : 0;
       for (uint16_t i = 0; i < block->wordCount(); ++i) {
         if (block->wordStartsParagraph(i)) paragraphStartPending = true;
         const char* text = block->wordText(i);
@@ -199,10 +198,11 @@ bool ClipSelectionActivity::extractWords() {
         if (width <= 0) continue;
         int height;
         int yInLine;
-        if (verticalCell > 0) {
+        if (block->vertical()) {
           // A vertical column (one row here): each word is one cell wide at its place down it.
-          width = verticalCell;
-          height = block->verticalExtent(renderer, lineFont, i, verticalCell);
+          const auto face = block->verticalFace(renderer, fontId, i);
+          width = face.cellWidth;
+          height = block->verticalExtent(renderer, i, face);
           yInLine = block->wordYpos(i);
         } else {
           if (i + 1 < block->wordCount() && block->wordXpos(i + 1) > block->wordXpos(i)) {
@@ -229,7 +229,7 @@ bool ClipSelectionActivity::extractWords() {
         word.paragraphStart = false;
         word.isRtl = isRtl;
         word.discretionaryHyphen = block->wordHasDiscretionaryHyphen(i);
-        word.vertical = verticalCell > 0;
+        word.vertical = block->vertical();
         if (isRtl) ++rtlWordCount;
       }
       if (isRtl) {

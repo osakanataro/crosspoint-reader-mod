@@ -329,6 +329,9 @@ void checkHeapMin(const char* tag, const char* detail = nullptr) {
 uint32_t fontCopyTotal = 0;
 // Vertical page geometry, sampled once per chapter build (see noteVerticalLayout).
 uint16_t vertCell = 0, vertPitch = 0, vertRubyReserve = 0, vertViewportW = 0, vertViewportH = 0;
+// Sized reader-font variants (see noteFontVariant).
+uint32_t variantLoads = 0, variantSkips = 0, variantMinMaxAlloc = UINT32_MAX;
+uint8_t variantLastLoaded = 0, variantLastSkipped = 0;
 // Layout give-ups: the count, and which check refused last (see noteLayoutGiveUp).
 uint32_t layoutGiveUps = 0;
 uint8_t layoutGiveUpKind = 0;
@@ -1186,6 +1189,12 @@ void InputDiag::noteVerticalLayout(const uint16_t cell, const uint16_t pitch, co
   vertViewportH = viewportHeight;
 }
 
+void InputDiag::noteFontVariant(const uint8_t pointSize, const bool loaded, const uint32_t maxAlloc) {
+  (loaded ? variantLoads : variantSkips)++;
+  (loaded ? variantLastLoaded : variantLastSkipped) = pointSize;
+  variantMinMaxAlloc = std::min(variantMinMaxAlloc, maxAlloc);
+}
+
 void InputDiag::noteLayoutGiveUp(const uint8_t kind, const uint32_t tokens) {
   checkHeapMin("giveup");
   layoutGiveUps++;
@@ -1403,6 +1412,7 @@ void InputDiag::flush(const bool inputActive) {
   len = snprintf(reportBuf, sizeof(reportBuf),
                  "font_copy=%s | %s | %s\n"
                  "vert_layout=cell %u pitch %u ruby_reserve %u viewport %ux%u -> %u cols\n"
+                 "font_variant=loaded %u (last %upt) skipped %u (last %upt) min_max_alloc=%u\n"
                  "layout_giveup=%u last=kind%u tokens=%u free=%u max=%u\n"
                  "aa_refresh_wait=%ums (max %ums)\n"
                  "aa_phases=lsb draw %ums push %ums | msb draw %ums push %ums\n"
@@ -1418,11 +1428,13 @@ void InputDiag::flush(const bool inputActive) {
                  (vertPitch > 0 && vertViewportW > vertRubyReserve + vertCell)
                      ? static_cast<unsigned>((vertViewportW - vertRubyReserve - vertCell) / vertPitch + 1)
                      : 0u,
-                 layoutGiveUps, layoutGiveUpKind, layoutGiveUpTokens, layoutGiveUpFree, layoutGiveUpMaxAlloc,
-                 aaRefreshWaitMs, aaRefreshWaitMaxMs, aaLsbDrawMs, aaLsbPushMs, aaMsbDrawMs, aaMsbPushMs,
-                 buildPageWrites, buildPageWriteMs, buildFontCalls, buildFontMs, buildFontTableMax, buildFontTableLimit,
-                 buildFontFullSkips, buildAdvOnlyCalls, buildAdvOnlySdReads, buildAdvOnlyMs, uiPrewarmHeapMax,
-                 listBandY, listBandHeight, listRowHeightPx, listVisibleRowCount, listScreenHeight);
+                 variantLoads, variantLastLoaded, variantSkips, variantLastSkipped,
+                 variantMinMaxAlloc == UINT32_MAX ? 0 : variantMinMaxAlloc, layoutGiveUps, layoutGiveUpKind,
+                 layoutGiveUpTokens, layoutGiveUpFree, layoutGiveUpMaxAlloc, aaRefreshWaitMs, aaRefreshWaitMaxMs,
+                 aaLsbDrawMs, aaLsbPushMs, aaMsbDrawMs, aaMsbPushMs, buildPageWrites, buildPageWriteMs, buildFontCalls,
+                 buildFontMs, buildFontTableMax, buildFontTableLimit, buildFontFullSkips, buildAdvOnlyCalls,
+                 buildAdvOnlySdReads, buildAdvOnlyMs, uiPrewarmHeapMax, listBandY, listBandHeight, listRowHeightPx,
+                 listVisibleRowCount, listScreenHeight);
   if (len < 0) len = 0;
   if (static_cast<size_t>(len) >= sizeof(reportBuf)) len = static_cast<int>(sizeof(reportBuf) - 1);
 

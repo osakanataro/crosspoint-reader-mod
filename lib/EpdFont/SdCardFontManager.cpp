@@ -156,10 +156,11 @@ int SdCardFontManager::loadFamilyExtraSize(const SdCardFontFamilyInfo& family, G
 }
 
 bool SdCardFontManager::loadFamilyVariant(const SdCardFontFamilyInfo& family, GfxRenderer& renderer,
-                                          const uint8_t pointSize, const int fontId,
-                                          const EpdFontFamily* glyphFallback) {
-  const SdCardFontFileInfo* file = family.findFile(pointSize);
-  return file && loadFile(family, *file, renderer, fontId, glyphFallback) != 0;
+                                          const uint8_t pointSize, const int fontId, const EpdFontFamily* glyphFallback,
+                                          const uint8_t sourcePointSize) {
+  const uint8_t source = sourcePointSize != 0 ? sourcePointSize : pointSize;
+  const SdCardFontFileInfo* file = family.findFile(source);
+  return file && loadFile(family, *file, renderer, fontId, glyphFallback, pointSize, pointSize, source) != 0;
 }
 
 void SdCardFontManager::unloadFont(GfxRenderer& renderer, const int fontId) {

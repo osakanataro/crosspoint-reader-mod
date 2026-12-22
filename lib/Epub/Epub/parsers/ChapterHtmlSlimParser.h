@@ -92,9 +92,11 @@ class ChapterHtmlSlimParser {
   // full-width images) must use these two so the drawn cell and the layout agree.
   int verticalColumnWidth() const;
   int verticalColumnSpacing() const;
+  int verticalColumnSpacing(int width) const;
   // Space kept clear at the right edge of the page for the rightmost column's ruby, which
   // TextBlock draws beside the column rather than inside it.
   int verticalRubyReserve() const;
+  int verticalRubyReserve(int columnWidth) const;
   // One vert_layout report per build, from the first column placed.
   bool verticalLayoutReported_ = false;
   const CssParser* cssParser;
@@ -344,9 +346,13 @@ class ChapterHtmlSlimParser {
   // The embedded family's font at `scale` when the book provides it, else fontIdForScale.
   int fontIdFor(float scale, uint32_t family) const;
   int prepareBlockFont(ParsedText& text, float scale);
+  float currentInlineScale() const;
+  float currentBlockScale() const;
+  uint8_t currentSizeSlot();
   // Vertical (tategaki) analogue of addLineToPage: places a laid-out column at the current
   // right-to-left X cursor, starting a new page when the cursor runs off the left edge.
-  void addColumnToPage(std::unique_ptr<TextBlock> column, uint32_t visibleOffset);
+  void layoutCurrentColumns(uint16_t columnHeight, bool includeLastColumn);
+  void addColumnToPage(std::unique_ptr<TextBlock> column, uint32_t visibleOffset, int width);
   static EpdFontFamily::Style fontStyleForTextDecoration(CssTextDecoration decoration);
   static void applyDirectionToEntry(StyleStackEntry& entry, const CssStyle& css);
   static void applyTextDecorationToEntry(StyleStackEntry& entry, const CssStyle& css);

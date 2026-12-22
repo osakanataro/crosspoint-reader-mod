@@ -1621,8 +1621,8 @@ TEST_F(ChapterBlockDecorationTest, ColumnEndExtentFollowsHowTheTokenIsSet) {
     if (!block.vertical() || block.wordCount() == 0) continue;
     const uint16_t last = block.wordCount() - 1;
     // Against cells narrower and wider than the stub's 8 px letter, so either rounding shows.
-    ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, 0, last, 6),
-                      block.verticalExtent(renderer, 0, last, 20));
+    ends.emplace_back(block.wordText(last), block.verticalExtent(renderer, last, {0, 6}),
+                      block.verticalExtent(renderer, last, {0, 20}));
   }
   // As the layout stacked them: a sideways run its own length, short or long, even one opening
   // on a bracket; an upright mark its advance; a letter combined upright one cell.
@@ -1651,14 +1651,14 @@ class ChapterStackedAdvanceTest : public ChapterBlockDecorationTest {
     for (const auto* element : elementsWithTag(TAG_PageLine)) {
       const auto& block = *static_cast<const PageLine*>(element)->getBlock();
       if (!block.vertical()) continue;
-      const int cell = block.verticalCellWidth(renderer, 0);
+      const auto face = block.verticalFace(renderer, 0, 0);
       for (uint16_t i = 0; i + 1 < block.wordCount(); i++) {
-        EXPECT_EQ(block.stackedAdvance(renderer, 0, i, cell), block.wordYpos(i + 1) - block.wordYpos(i))
+        EXPECT_EQ(block.stackedAdvance(renderer, i, face), block.wordYpos(i + 1) - block.wordYpos(i))
             << block.wordText(i);
         ++checked;
       }
       const uint16_t last = block.wordCount() - 1;
-      EXPECT_EQ(block.verticalExtent(renderer, 0, last, cell), 72 + spacing);  // "character"
+      EXPECT_EQ(block.verticalExtent(renderer, last, face), 72 + spacing);  // "character"
     }
     EXPECT_GE(checked, 6u);
   }
@@ -1666,6 +1666,106 @@ class ChapterStackedAdvanceTest : public ChapterBlockDecorationTest {
 
 TEST_F(ChapterStackedAdvanceTest, WiderSpacing) { expectLayoutSteps(2); }
 TEST_F(ChapterStackedAdvanceTest, NarrowerSpacing) { expectLayoutSteps(-2); }
+
+// CSS font-size in vertical text. The fixture's font at scale s is id 1000 + 100 s, 8 s px a cell.
+class ChapterVerticalFontSizeTest : public ChapterBlockDecorationTest {
+ protected:
+  void SetUp() override {
+    ChapterBlockDecorationTest::SetUp();
+    parser.isVertical = true;
+    renderer.setFontVariantProvider(
+        {nullptr, [](void*, int, const float scale) { return 1000 + static_cast<int>(scale * 100 + 0.5f); },
+         [](void*, int) { return true; }});
+    for (const int percent : {50, 75, 150, 200}) {
+      renderer.fontCells[1000 + percent] = 8 * percent / 100;
+      renderer.fontMap.emplace(1000 + percent, EpdFontFamily(12, nullptr));
+    }
+    open("body", nullptr);
+  }
+  std::vector<const PageLine*> columns() {
+    std::vector<const PageLine*> out;
+    for (const auto* element : elementsWithTag(TAG_PageLine)) out.push_back(static_cast<const PageLine*>(element));
+    return out;
+  }
+};
+
+TEST_F(ChapterVerticalFontSizeTest, WholeBlockUsesItsSizedFontAndCell) {
+  open("p", "font-size: 0.75em");
+  text("\xe4\xb8\x80\xe4\xba\x8c\xe4\xb8\x89");
+  close("p");
+  open("h1", nullptr);
+  close("h1");
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 1u);
+  const auto& block = *lines[0]->getBlock();
+  EXPECT_EQ(block.blockFontId(0), 1075);
+  EXPECT_EQ(block.verticalFace(renderer, 0, 0).cellWidth, 6);
+  EXPECT_EQ(block.wordYpos(2) - block.wordYpos(1), 6);
+}
+
+TEST_F(ChapterVerticalFontSizeTest, SpanWrappingTheWholeParagraphMatchesTheParagraphsOwnSize) {
+  open("p", nullptr);
+  open("span", "font-size: 1.5em");
+  text("\xe4\xb8\x80\xe4\xba\x8c");
+  close("span");
+  close("p");
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 1u);
+  EXPECT_EQ(lines[0]->getBlock()->blockFontId(0), 1150);
+  EXPECT_EQ(lines[0]->getBlock()->wordFontId(1, 0), 1150);
+}
+
+TEST_F(ChapterVerticalFontSizeTest, InlineSizesStepByTheirOwnCellAndShareTheColumnCentre) {
+  open("p", nullptr);
+  text("\xe4\xb8\x80");
+  open("span", "font-size: 2em");
+  text("\xe4\xba\x8c");
+  close("span");
+  open("span", "font-size: 0.5em");
+  text("\xe4\xb8\x89");
+  close("span");
+  text("\xe5\x9b\x9b");
+  close("p");
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 1u);
+  const auto& block = *lines[0]->getBlock();
+  ASSERT_EQ(block.wordCount(), 4u);
+  const int cells[] = {8, 16, 4, 8};
+  for (uint16_t i = 0; i < 4; ++i) {
+    const auto face = block.verticalFace(renderer, 0, i);
+    EXPECT_EQ(face.cellWidth, cells[i]);
+    EXPECT_EQ(2 * block.wordXpos(i) + face.cellWidth, 16);
+    EXPECT_EQ(block.verticalExtent(renderer, i, face), cells[i]);
+    if (i > 0) EXPECT_EQ(block.wordYpos(i) - block.wordYpos(i - 1), cells[i - 1]);
+  }
+}
+
+TEST_F(ChapterVerticalFontSizeTest, ColumnsOfMixedSizesKeepRoomForTheirRubyAndStayOnThePage) {
+  const int bodyGap = parser.verticalColumnSpacing();
+  for (int i = 0; i < 60; ++i) {
+    static constexpr const char* STYLES[] = {nullptr, "font-size: 2em", "font-size: 2em", "font-size: 0.5em", nullptr};
+    open("p", STYLES[i % 5]);
+    text("\xe4\xb8\x80\xe4\xba\x8c");
+    close("p");
+  }
+  const auto lines = columns();
+  ASSERT_EQ(lines.size(), 60u);
+  int previousLeft = 0;
+  int previousPageColumns = 0;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    const int width = lines[i]->getBlock()->verticalFace(renderer, 0, 0).cellWidth;
+    EXPECT_GE(lines[i]->xPos, 0);
+    EXPECT_LE(lines[i]->xPos + width, parser.viewportWidth);
+    if (i > 0 && lines[i]->xPos < previousLeft) {
+      const int gap = previousLeft - (lines[i]->xPos + width);
+      EXPECT_GE(gap, width / 2) << i;
+      if (width == 8) EXPECT_EQ(gap, bodyGap) << i;
+      ++previousPageColumns;
+    }
+    previousLeft = lines[i]->xPos;
+  }
+  EXPECT_GT(previousPageColumns, 0);
+}
 
 TEST_F(ChapterBlockDecorationTest, BorderedBlockFramesItsTextAndInsetsIt) {
   open("div", "border: 2px solid black");

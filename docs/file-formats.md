@@ -102,6 +102,13 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 84 (OST fork)
+
+Same layout as version 83. CSS font sizes now apply in vertical text, so vertical
+blocks can carry a block font id and per-word fonts, and `xpos` centres each word's
+cell on the column. Sizes above the largest installed `.cpfont` are drawn enlarged
+in both writing modes, up to twice that file's size.
+
 ### Version 82 (OST fork)
 
 Same layout as version 81. Vertical pages now record the source text offset of

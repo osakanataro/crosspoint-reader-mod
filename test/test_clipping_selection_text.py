@@ -102,7 +102,11 @@ struct Block {
   bool vertical() const { return isVertical; }
   int wordYpos(uint16_t i) const { return ypos.empty() ? 0 : ypos[i]; }
   int verticalCellWidth(const Renderer&, int) const { return cell; }
-  int verticalExtent(const Renderer&, int, uint16_t i, int c) const { return extents.empty() ? c : extents[i]; }
+  struct VerticalFace { int fontId; int cellWidth; };
+  VerticalFace verticalFace(const Renderer&, int fontId, uint16_t) const { return {fontId, cell}; }
+  int verticalExtent(const Renderer&, uint16_t i, const VerticalFace& face) const {
+    return extents.empty() ? face.cellWidth : extents[i];
+  }
   Range wordSourceRange(uint16_t i) const {
     return prefixSpace && i == 0 ? Range{range.start, range.start + 1} : range;
   }

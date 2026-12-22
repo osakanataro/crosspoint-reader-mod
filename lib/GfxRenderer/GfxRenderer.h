@@ -245,6 +245,10 @@ class GfxRenderer {
   int resolveFontVariant(const int fontId, const float scale) const {
     return fontVariantProvider_.resolveFont(fontId, scale);
   }
+  // For callers that scale the glyphs themselves (drop caps): never an enlarged variant.
+  int resolveInstalledFontVariant(const int fontId, const float scale) const {
+    return fontVariantProvider_.resolveInstalledFont(fontId, scale);
+  }
   int resolveFontFamily(const uint32_t family, const float scale) const {
     return fontVariantProvider_.resolveFamily
                ? fontVariantProvider_.resolveFamily(fontVariantProvider_.ctx, family, scale)

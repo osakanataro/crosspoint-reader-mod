@@ -882,21 +882,39 @@ int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const GfxRenderer
   if (paragraphIndentSpaces == 0) return 0;
   return scaleSpace(renderer.getSpaceWidth(fontId, EpdFontFamily::REGULAR), wordSpacingPercent) * paragraphIndentSpaces;
 }
-void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fontId, const uint16_t columnHeight,
-                                       const std::function<void(std::unique_ptr<TextBlock>, uint32_t)>& processColumn,
-                                       int* cjkCellWidthMemo, const bool includeLastColumn,
-                                       const int8_t characterSpacing) {
-  if (words.empty()) return;
-  // Stamped here rather than at construction, as layoutAndExtractLines does: the parser replaces
-  // blockStyle as CSS resolves, and every column's TextBlock carries it on to the page cache.
-  blockStyle.characterSpacing = characterSpacing;
-
-  // Load SD-card font advance metrics (no bitmaps) so getTextAdvanceX needs no per-glyph SD I/O.
-  // Same packed-arena handoff as layoutAndExtractLines.
-  if (renderer.isSdCardFont(fontId)) {
+void ParsedText::ensureParagraphFontsReady(const GfxRenderer& renderer, const int fontId) const {
+  // Ensure SD card font glyph metrics are loaded before measuring word widths.
+  // For flash-based fonts isSdCardFont() returns false and this block is skipped
+  // entirely — no heap allocation. For SD card fonts this reads glyph metadata
+  // (advanceX only, no bitmaps) for all unique codepoints in this paragraph so
+  // that calculateWordWidths() can measure text without on-demand SD I/O.
+  // Every size in the paragraph measures through its own font: the block font plus any
+  // inline-size slots resolved by the parser.
+  int32_t paragraphFonts[MAX_SIZE_SLOTS * 2] = {fontId};
+  size_t paragraphFontCount = 1;
+  for (uint8_t slot = 1; slot < sizeSlotCount; ++slot) {
+    const int32_t slotFont = sizeSlotFontIds[slot];
+    if (slotFont != 0 && std::find(paragraphFonts, paragraphFonts + paragraphFontCount, slotFont) ==
+                             paragraphFonts + paragraphFontCount) {
+      paragraphFonts[paragraphFontCount++] = slotFont;
+    }
+  }
+  const bool anySdFont = std::any_of(paragraphFonts, paragraphFonts + paragraphFontCount,
+                                     [&renderer](const int32_t font) { return renderer.isSdCardFont(font); });
+  if (anySdFont) {
+    // Style mask: only ask the SD font to load advances for styles actually
+    // used in this paragraph. Style index is the low two bits (regular/bold/
+    // italic/bold-italic); the underline bit is irrelevant to advance metrics.
     uint8_t styleMask = 0;
-    for (auto st : wordStyles) styleMask |= static_cast<uint8_t>(1u << (static_cast<uint8_t>(st) & 0x03));
-    if (styleMask == 0) styleMask = 0x01;
+    for (auto s : wordStyles) {
+      styleMask |= static_cast<uint8_t>(1u << (static_cast<uint8_t>(s) & 0x03));
+    }
+    if (styleMask == 0) styleMask = 0x01;  // defensive: regular only
+    const bool includeSmallCaps = std::any_of(wordSizeSlots.begin(), wordSizeSlots.end(),
+                                              [](const uint8_t slot) { return (slot & SLOT_FLAGS) != 0; }) ||
+                                  (firstLineSmallCaps && !paragraphStartEmitted);
+    // Hand the arena chunks over as packed NUL-separated word runs. Two small
+    // pointer tables (~8 B per live chunk) instead of per-word iteration.
     std::vector<const char*> segments;
     std::vector<size_t> segmentLens;
     segments.reserve(wordStore.chunkCount());
@@ -907,9 +925,57 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
       segments.push_back(data);
       segmentLens.push_back(wordStore.chunkUsed(i));
     }
-    renderer.ensureSdCardFontReady(fontId, segments.data(), segmentLens.data(), segments.size(), words.size() > 1,
-                                   hyphenationEnabled, styleMask);
+    // Small caps measure their lowercase letters in a smaller companion font.
+    for (size_t i = 0, count = paragraphFontCount; includeSmallCaps && i < count; ++i) {
+      const int32_t smallFont = renderer.smallCapsFontId(paragraphFonts[i]);
+      if (smallFont != 0 && std::find(paragraphFonts, paragraphFonts + paragraphFontCount, smallFont) ==
+                                paragraphFonts + paragraphFontCount) {
+        paragraphFonts[paragraphFontCount++] = smallFont;
+      }
+    }
+    for (size_t i = 0; i < paragraphFontCount; ++i) {
+      if (!renderer.isSdCardFont(paragraphFonts[i])) continue;
+      renderer.ensureSdCardFontReady(paragraphFonts[i], segments.data(), segmentLens.data(), segments.size(),
+                                     words.size() > 1, hyphenationEnabled, styleMask, includeSmallCaps);
+    }
   }
+}
+
+// Slots resolving to the block font collapse to 0; small caps travel in the slot byte.
+template <typename WordIndexAt>
+bool ParsedText::attachWordFonts(TextBlock& block, const int fontId, const size_t count,
+                                 const WordIndexAt& wordIndexAt) const {
+  int32_t fonts[TextBlock::MAX_WORD_FONTS] = {};
+  uint8_t slots[128];
+  if (count > sizeof(slots)) return true;  // pathological line: keep the block font
+  bool mixed = false;
+  for (size_t i = 0; i < count; ++i) {
+    const size_t word = wordIndexAt(i);
+    const int wordFont = wordFontId(word, fontId);
+    uint8_t slot = 0;
+    if (wordFont != fontId) {
+      for (slot = 1; slot <= TextBlock::MAX_WORD_FONTS; ++slot) {
+        if (fonts[slot - 1] == wordFont || fonts[slot - 1] == 0) break;
+      }
+      if (slot > TextBlock::MAX_WORD_FONTS) slot = 0;
+      if (slot > 0) fonts[slot - 1] = wordFont;
+    }
+    slots[i] = static_cast<uint8_t>(slot | ((wordSizeSlots[word] & SLOT_FLAGS) ? TextBlock::SMALL_CAPS_SLOT_FLAG : 0));
+    mixed = mixed || slots[i] != 0;
+  }
+  return !mixed || block.setWordFonts(slots, fonts);
+}
+
+void ParsedText::layoutVerticalColumns(
+    const GfxRenderer& renderer, const int fontId, const uint16_t columnHeight,
+    const std::function<void(std::unique_ptr<TextBlock>, uint32_t, uint16_t)>& processColumn, int* cjkCellWidthMemo,
+    const bool includeLastColumn, const int8_t characterSpacing) {
+  if (words.empty()) return;
+  // Stamped here rather than at construction, as layoutAndExtractLines does: the parser replaces
+  // blockStyle as CSS resolves, and every column's TextBlock carries it on to the page cache.
+  blockStyle.characterSpacing = characterSpacing;
+
+  ensureParagraphFontsReady(renderer, fontId);
 
   const auto behaviorAt = [&](const size_t i) {
     return i < wordVerticalBehaviors.size() ? wordVerticalBehaviors[i] : VerticalTextUtils::VerticalBehavior::Upright;
@@ -927,7 +993,8 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
   };
   int cjkCharAdvance = 0;
   for (size_t i = 0; i < words.size() && cjkCharAdvance == 0; i++) {
-    if (behaviorAt(i) == VerticalTextUtils::VerticalBehavior::Upright && isCellReference(firstCodepoint(wordAt(i)))) {
+    if (behaviorAt(i) == VerticalTextUtils::VerticalBehavior::Upright && wordFontId(i, fontId) == fontId &&
+        isCellReference(firstCodepoint(wordAt(i)))) {
       cjkCharAdvance = renderer.getTextAdvanceX(fontId, wordStore.cstr(words[i]), wordStyles[i]);
     }
   }
@@ -939,6 +1006,13 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
   // Last resort for a paragraph with no upright token at all (pure Latin): the font's own
   // full-width cell, not its line height -- the columns around this one are placed on the cell.
   if (cjkCharAdvance == 0) cjkCharAdvance = renderer.getCjkCellWidth(fontId);
+
+  // The cell of word i: its own font's, for a word in another size. TextBlock::verticalFace
+  // answers the same way when it draws.
+  const auto cellOf = [&](const size_t i) {
+    const int font = wordFontId(i, fontId);
+    return font == fontId ? cjkCharAdvance : renderer.getCjkCellWidth(font);
+  };
 
   // Per-word stacked height including inter-cell spacing. A plain nothrow array: this is the
   // largest single allocation the pass makes, and a vector's reserve would end the firmware
@@ -960,15 +1034,16 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
   for (size_t i = 0; i < words.size(); i++) {
     const auto vb = behaviorAt(i);
     const char* text = wordStore.cstr(words[i]);
+    const int cell = cellOf(i);
     uint16_t baseHeight;
     if (vb == VerticalTextUtils::VerticalBehavior::InlineImage || InlineImageToken::is(text)) {
       const int adv = InlineImageToken::advance(text);
-      baseHeight = static_cast<uint16_t>(adv > 0 ? adv : cjkCharAdvance);
+      baseHeight = static_cast<uint16_t>(adv > 0 ? adv : cell);
       wordHeights[i] = spaced(baseHeight);
       continue;
     }
     if (vb == VerticalTextUtils::VerticalBehavior::TateChuYoko) {
-      baseHeight = static_cast<uint16_t>(cjkCharAdvance);
+      baseHeight = static_cast<uint16_t>(cell);
     } else if (vb == VerticalTextUtils::VerticalBehavior::Upright &&
                VerticalTextUtils::verticalHalfWidthKind(firstCodepoint(wordAt(i))) !=
                    VerticalTextUtils::HalfWidthKind::None) {
@@ -977,13 +1052,13 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
       // shortens the same cells by the same rule, so the drawn ink stays where the layout
       // put it. Kept off the spacing below: a squeezed mark takes the Upright spacing that
       // its neighbours do, so a column's cell count is unchanged by where the marks fall.
-      baseHeight = static_cast<uint16_t>(cjkCharAdvance / 2);
+      baseHeight = static_cast<uint16_t>(cell / 2);
     } else if (vb == VerticalTextUtils::VerticalBehavior::Upright && firstCodepoint(wordAt(i)) == 0x3000) {
       // A full-width space is one cell by definition; the face's own advance for it came back
       // short on the device, and the space that indents a paperback paragraph disappeared.
-      baseHeight = static_cast<uint16_t>(cjkCharAdvance);
+      baseHeight = static_cast<uint16_t>(cell);
     } else {  // Upright and Sideways both advance by the glyph's own width
-      baseHeight = static_cast<uint16_t>(renderer.getTextAdvanceX(fontId, text, wordStyles[i]));
+      baseHeight = static_cast<uint16_t>(renderer.getTextAdvanceX(wordFontId(i, fontId), text, wordStyles[i]));
     }
     wordHeights[i] = spaced(baseHeight);
   }
@@ -1071,7 +1146,7 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
   const size_t totalCols = columnEnds.size();
   const size_t emitCols = (includeLastColumn || totalCols <= 1) ? totalCols : totalCols - 1;
 
-  // Second pass: emit columns. Each column's words share xpos 0; the page positions the column
+  // Second pass: emit columns. A column's words share its centre line; the page positions the column
   // (right-to-left) when it composes the block. ypos is the stacking offset within the column.
   bool isFirstColumn = true;
   size_t emitStart = 0;
@@ -1083,7 +1158,11 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
     colWords.reserve(count);
     for (size_t j = start; j < end; j++) colWords.emplace_back(wordAt(j));
     std::vector<EpdFontFamily::Style> colStyles(wordStyles.begin() + start, wordStyles.begin() + end);
-    std::vector<int16_t> colXpos(count, 0);
+    int columnWidth = cjkCharAdvance;
+    for (size_t j = start; j < end; j++) columnWidth = std::max(columnWidth, cellOf(j));
+    std::vector<int16_t> colXpos;
+    colXpos.reserve(count);
+    for (size_t j = start; j < end; j++) colXpos.push_back(static_cast<int16_t>((columnWidth - cellOf(j)) / 2));
     std::vector<int16_t> colYpos;
     colYpos.reserve(count);
     int y = isFirstColumn ? verticalIndent : 0;
@@ -1123,14 +1202,18 @@ void ParsedText::layoutVerticalColumns(const GfxRenderer& renderer, const int fo
     auto column =
         makeUniqueNoThrow<TextBlock>(TextBlock::Vertical, colWords, colXpos, colYpos, colStyles, blockStyle,
                                      std::move(colRuby), static_cast<uint16_t>(cjkCharAdvance), std::move(colLinks));
-    if (!column || !column->valid()) {
+    if (!column || !column->valid() ||
+        !attachWordFonts(*column, fontId, count, [start](const size_t i) { return start + i; })) {
       LOG_ERR("PTX", "Column layout: no room for a column of %u tokens", static_cast<unsigned>(count));
       droppedWords = true;
       return;
     }
     const uint32_t columnOffset = visibleOffsetAt(start);
     lineEmitted = true;
-    processColumn(std::move(column), columnOffset);
+    // The page measures body columns with getCjkCellWidth; answer the same for a column of the
+    // block's own size, so the reference word's advance cannot nudge it off the page grid.
+    const int pageWidth = columnWidth == cjkCharAdvance ? renderer.getCjkCellWidth(fontId) : columnWidth;
+    processColumn(std::move(column), columnOffset, static_cast<uint16_t>(pageWidth));
     isFirstColumn = false;
     emitStart = end;
   }
@@ -1189,62 +1272,7 @@ void ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fo
       blockStyle.alignment == CssTextAlign::Justify ||
       (blockStyle.isRtl ? blockStyle.alignment == CssTextAlign::Right : blockStyle.alignment == CssTextAlign::Left);
 
-  // Ensure SD card font glyph metrics are loaded before measuring word widths.
-  // For flash-based fonts isSdCardFont() returns false and this block is skipped
-  // entirely — no heap allocation. For SD card fonts this reads glyph metadata
-  // (advanceX only, no bitmaps) for all unique codepoints in this paragraph so
-  // that calculateWordWidths() can measure text without on-demand SD I/O.
-  // Every size in the paragraph measures through its own font: the block font plus any
-  // inline-size slots resolved by the parser.
-  int32_t paragraphFonts[MAX_SIZE_SLOTS * 2] = {fontId};
-  size_t paragraphFontCount = 1;
-  for (uint8_t slot = 1; slot < sizeSlotCount; ++slot) {
-    const int32_t slotFont = sizeSlotFontIds[slot];
-    if (slotFont != 0 && std::find(paragraphFonts, paragraphFonts + paragraphFontCount, slotFont) ==
-                             paragraphFonts + paragraphFontCount) {
-      paragraphFonts[paragraphFontCount++] = slotFont;
-    }
-  }
-  const bool anySdFont = std::any_of(paragraphFonts, paragraphFonts + paragraphFontCount,
-                                     [&renderer](const int32_t font) { return renderer.isSdCardFont(font); });
-  if (anySdFont) {
-    // Style mask: only ask the SD font to load advances for styles actually
-    // used in this paragraph. Style index is the low two bits (regular/bold/
-    // italic/bold-italic); the underline bit is irrelevant to advance metrics.
-    uint8_t styleMask = 0;
-    for (auto s : wordStyles) {
-      styleMask |= static_cast<uint8_t>(1u << (static_cast<uint8_t>(s) & 0x03));
-    }
-    if (styleMask == 0) styleMask = 0x01;  // defensive: regular only
-    const bool includeSmallCaps = std::any_of(wordSizeSlots.begin(), wordSizeSlots.end(),
-                                              [](const uint8_t slot) { return (slot & SLOT_FLAGS) != 0; }) ||
-                                  (firstLineSmallCaps && !paragraphStartEmitted);
-    // Hand the arena chunks over as packed NUL-separated word runs. Two small
-    // pointer tables (~8 B per live chunk) instead of per-word iteration.
-    std::vector<const char*> segments;
-    std::vector<size_t> segmentLens;
-    segments.reserve(wordStore.chunkCount());
-    segmentLens.reserve(wordStore.chunkCount());
-    for (size_t i = 0; i < wordStore.chunkCount(); ++i) {
-      const char* data = wordStore.chunkData(i);
-      if (!data) continue;  // retired chunk
-      segments.push_back(data);
-      segmentLens.push_back(wordStore.chunkUsed(i));
-    }
-    // Small caps measure their lowercase letters in a smaller companion font.
-    for (size_t i = 0, count = paragraphFontCount; includeSmallCaps && i < count; ++i) {
-      const int32_t smallFont = renderer.smallCapsFontId(paragraphFonts[i]);
-      if (smallFont != 0 && std::find(paragraphFonts, paragraphFonts + paragraphFontCount, smallFont) ==
-                                paragraphFonts + paragraphFontCount) {
-        paragraphFonts[paragraphFontCount++] = smallFont;
-      }
-    }
-    for (size_t i = 0; i < paragraphFontCount; ++i) {
-      if (!renderer.isSdCardFont(paragraphFonts[i])) continue;
-      renderer.ensureSdCardFontReady(paragraphFonts[i], segments.data(), segmentLens.data(), segments.size(),
-                                     words.size() > 1, hyphenationEnabled, styleMask, includeSmallCaps);
-    }
-  }
+  ensureParagraphFontsReady(renderer, fontId);
 
   const int pageWidth = viewportWidth;
   const bool styleFirstLine = firstLineSmallCaps && !paragraphStartEmitted;
@@ -2291,29 +2319,9 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
     }
   }
 
-  // Lines mixing sizes or using small caps carry per-word fonts; slots resolving to the block
-  // font collapse to 0.
-  const auto attachWordFonts = [&](TextBlock& block) {
-    int32_t fonts[TextBlock::MAX_WORD_FONTS] = {};
-    uint8_t slots[128];
-    if (lineWordCount > sizeof(slots)) return true;  // pathological line: keep the block font
-    bool mixed = false;
-    for (size_t i = 0; i < lineWordCount; ++i) {
-      const size_t logical = lastBreakAt + (willReorder ? visualOrderScratch[i] : i);
-      const int wordFont = wordFontId(logical, fontId);
-      uint8_t slot = 0;
-      if (wordFont != fontId) {
-        for (slot = 1; slot <= TextBlock::MAX_WORD_FONTS; ++slot) {
-          if (fonts[slot - 1] == wordFont || fonts[slot - 1] == 0) break;
-        }
-        if (slot > TextBlock::MAX_WORD_FONTS) slot = 0;
-        if (slot > 0) fonts[slot - 1] = wordFont;
-      }
-      slots[i] =
-          static_cast<uint8_t>(slot | ((wordSizeSlots[logical] & SLOT_FLAGS) ? TextBlock::SMALL_CAPS_SLOT_FLAG : 0));
-      mixed = mixed || slots[i] != 0;
-    }
-    return !mixed || block.setWordFonts(slots, fonts);
+  const auto attachLineFonts = [&](TextBlock& block) {
+    return attachWordFonts(block, fontId, lineWordCount,
+                           [&](const size_t i) { return lastBreakAt + (willReorder ? visualOrderScratch[i] : i); });
   };
 
   // Fast path: no word on this line carries focus emphasis, so pass empty boundary/suffixX
@@ -2350,7 +2358,7 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
     auto block = makeUniqueNoThrow<TextBlock>(lineWords, lineXPos, lineWordStyles, std::vector<uint8_t>{},
                                               std::vector<uint16_t>{}, blockStyle, std::move(lineRubyTexts),
                                               std::move(lineLinks), sourceRanges, paragraphStartWord, lineDisplay);
-    if (!block || !block->valid() || !attachWordFonts(*block)) {
+    if (!block || !block->valid() || !attachLineFonts(*block)) {
       LOG_ERR("PTX", "Dropping line: TextBlock or arena allocation failed");
       // Latch through the same flag as addWord() OOM: the caller releases the
       // consumed words right after this returns, so without it the section
@@ -2385,7 +2393,7 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
   auto block = makeUniqueNoThrow<TextBlock>(lineWords, lineXPos, lineWordStyles, outBoundaries, outSplitX, blockStyle,
                                             std::move(lineRubyTexts), std::move(lineLinks), sourceRanges,
                                             paragraphStartWord, lineDisplay);
-  if (!block || !block->valid() || !attachWordFonts(*block)) {
+  if (!block || !block->valid() || !attachLineFonts(*block)) {
     LOG_ERR("PTX", "Dropping line: TextBlock or arena allocation failed");
     droppedWords = true;  // see the non-focus branch above
     return;

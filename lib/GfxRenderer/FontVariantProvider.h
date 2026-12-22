@@ -14,6 +14,13 @@ struct FontVariantProvider {
   // Resolves a book-embedded family at the requested reader font scale.
   int (*resolveFamily)(void* ctx, uint32_t family, float scale) = nullptr;
 
+  // Like resolve, but only sizes with a font file of their own; null = resolve never enlarges.
+  int (*resolveInstalled)(void* ctx, int fontId, float scale) = nullptr;
+
+  int resolveInstalledFont(const int fontId, const float scale) const {
+    return resolveInstalled ? resolveInstalled(ctx, fontId, scale) : resolveFont(fontId, scale);
+  }
+
   int resolveFont(const int fontId, const float scale) const {
     // Keep small CSS size adjustments from selecting a different font size.
     if (std::fabs(scale - 1.0f) < 0.05f) return fontId;

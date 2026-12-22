@@ -398,15 +398,22 @@ int TextBlock::verticalCellWidth(const GfxRenderer& renderer, const int fontId) 
   return cellWidth;
 }
 
-int TextBlock::verticalExtent(const GfxRenderer& renderer, const int fontId, const uint16_t i,
-                              const int cellWidth) const {
-  if (i + 1 < numWords && yposArr[i + 1] > yposArr[i]) return yposArr[i + 1] - yposArr[i];
-  // The column's last word has nothing below it to measure against.
-  return stackedAdvance(renderer, fontId, i, cellWidth);
+TextBlock::VerticalFace TextBlock::verticalFace(const GfxRenderer& renderer, const int sectionFontId,
+                                                const uint16_t i) const {
+  const int blockFont = renderFontId(renderer, blockFontId(sectionFontId), sectionFontId);
+  const int font = wordFontData ? renderFontId(renderer, wordFontId(i, sectionFontId), sectionFontId) : blockFont;
+  return {font, font == blockFont ? verticalCellWidth(renderer, blockFont) : renderer.getCjkCellWidth(font)};
 }
 
-int TextBlock::stackedAdvance(const GfxRenderer& renderer, const int fontId, const uint16_t i,
-                              const int cellWidth) const {
+int TextBlock::verticalExtent(const GfxRenderer& renderer, const uint16_t i, const VerticalFace& face) const {
+  if (i + 1 < numWords && yposArr[i + 1] > yposArr[i]) return yposArr[i + 1] - yposArr[i];
+  // The column's last word has nothing below it to measure against.
+  return stackedAdvance(renderer, i, face);
+}
+
+int TextBlock::stackedAdvance(const GfxRenderer& renderer, const uint16_t i, const VerticalFace& face) const {
+  const int fontId = face.fontId;
+  const int cellWidth = face.cellWidth;
   // layoutVerticalColumns' rule, re-derived from the token as renderVertical does: an image's
   // height; one cell for tate-chu-yoko and U+3000; half a cell for a lone squeezed mark; else
   // the glyph advance -- a sideways run ("i", "「abc" from text-orientation: sideways) and an
@@ -433,7 +440,7 @@ int TextBlock::stackedAdvance(const GfxRenderer& renderer, const int fontId, con
   return std::max(1, base() + blockStyle.characterSpacing);
 }
 
-void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, const int x, const int y) const {
+void TextBlock::renderVertical(const GfxRenderer& renderer, const int sectionFontId, const int x, const int y) const {
   // Each token is stacked at its precomputed (xpos, ypos): CJK and kana upright,
   // Latin runs and the rotating punctuation turned clockwise (see VERTICAL_PUNCTUATION).
   //
@@ -447,17 +454,35 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
   // Every upright token is full-width, so the first one measures the cell for the whole
   // block. A block of nothing but Latin has none to measure; fall back to the line height,
   // matching layoutVerticalColumns' own fallback for cjkCharAdvance.
-  const int cellWidth = verticalCellWidth(renderer, fontId);
+  //
+  // Words in another size bring their own font and cell; selectFace switches to word i's. The
+  // layout centred each cell on the column through xpos.
+  int fontId = 0;
+  int cellWidth = 0;
 
   // Cell top -> the y drawText expects. drawText adds the ascender itself, and for a CJK
   // face that reaches past the em box, dropping every glyph low in its cell until the last
   // one of a column overlaps the status bar. Centring the line box in the cell pulls it back.
-  const int ascender = renderer.getFontAscenderSize(fontId);
-  const int lineBox = ascender - renderer.getFontDescenderSize(fontId);
-  const int uprightYAdjust = (cellWidth - lineBox) / 2;
+  int ascender = 0;
+  int lineBox = 0;
+  int uprightYAdjust = 0;
+  const auto selectFace = [&](const uint16_t i) {
+    if (fontId != 0 && !wordFontData) return;  // one font for the whole column
+    const VerticalFace face = verticalFace(renderer, sectionFontId, i);
+    if (face.fontId == fontId) return;
+    fontId = face.fontId;
+    cellWidth = face.cellWidth;
+    ascender = renderer.getFontAscenderSize(fontId);
+    lineBox = ascender - renderer.getFontDescenderSize(fontId);
+    uprightYAdjust = (cellWidth - lineBox) / 2;
+  };
+  if (numWords > 0) selectFace(0);
 
   // Extent of word i down the column, as the layout stacked it (and the selection measures it).
-  const auto wordAdvance = [&](const uint16_t i) { return stackedAdvance(renderer, fontId, i, cellWidth); };
+  const auto wordAdvance = [&](const uint16_t i) {
+    return stackedAdvance(renderer, i,
+                          wordFontData ? verticalFace(renderer, sectionFontId, i) : VerticalFace{fontId, cellWidth});
+  };
 
   // A vertical block is one column, so its own stacking positions give the column's
   // extent: ruby is clamped to it below.
@@ -528,6 +553,7 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
 #endif
   for (uint16_t i = 0; i < numWords; i++) {
     const char* word = wordText(i);
+    selectFace(i);
     const int cellX = xposArr[i] + x;
     const int cellY = yposArr[i] + y;
 
@@ -674,9 +700,6 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
 #endif
 
   if (blockHasRuby) {
-    // A ruby glyph is half-width, so it sits in the half cell just right of the body one.
-    const int rubyCellWidth = cellWidth / 2;
-
 #ifdef INPUT_DIAG
     const uint32_t vRubyMeasureStart = millis();
 #endif
@@ -685,7 +708,8 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
       if (i >= rubyTexts.size() || rubyTexts[i].empty() || (wordStyle(i) & EpdFontFamily::RUBY_CONTINUE) != 0) {
         continue;
       }
-      rubyTotalExtent += rubyRunSpan(renderer, fontId, rubyTexts[i].c_str(), rubyCellWidth) + RUBY_GROUP_GAP;
+      selectFace(i);
+      rubyTotalExtent += rubyRunSpan(renderer, fontId, rubyTexts[i].c_str(), cellWidth / 2) + RUBY_GROUP_GAP;
     }
 
 #ifdef INPUT_DIAG
@@ -698,6 +722,9 @@ void TextBlock::renderVertical(const GfxRenderer& renderer, const int fontId, co
       if (i >= rubyTexts.size() || rubyTexts[i].empty() || (wordStyle(i) & EpdFontFamily::RUBY_CONTINUE) != 0) {
         continue;
       }
+      selectFace(i);
+      // A ruby glyph is half-width, so it sits in the half cell just right of its base.
+      const int rubyCellWidth = cellWidth / 2;
       const int cellX = xposArr[i] + x;
 #ifdef INPUT_DIAG
       vRubyGroups++;
@@ -867,14 +894,14 @@ void TextBlock::render(const GfxRenderer& renderer, const int sectionFontId, con
     LOG_ERR("TXB", "Render skipped: invalid block");
     return;
   }
+  if (isVertical) {
+    renderVertical(renderer, sectionFontId, x, y);
+    return;
+  }
+
   // A sized variant that can no longer be loaded falls back to the section font.
   const int fontId = renderFontId(renderer, blockFontId(sectionFontId), sectionFontId);
   const int8_t tracking = blockStyle.characterSpacing;
-
-  if (isVertical) {
-    renderVertical(renderer, fontId, x, y);
-    return;
-  }
 
   const bool scanning = renderer.isFontCacheScanning();
   // Words in other sizes share the baseline set by the line's tallest font.

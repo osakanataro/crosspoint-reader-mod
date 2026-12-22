@@ -124,7 +124,7 @@ class TextBlock final : public Block {
     return reinterpret_cast<const uint16_t*>(stylesArr - static_cast<size_t>(numWords) * sizeof(uint16_t));
   }
   const char* displayText() const { return textArr + textBytes; }
-  void renderVertical(const GfxRenderer& renderer, int fontId, int x, int y) const;
+  void renderVertical(const GfxRenderer& renderer, int sectionFontId, int x, int y) const;
 
  public:
   // Flatten-on-construct: copies the layout-time vectors into the arena; the
@@ -201,10 +201,16 @@ class TextBlock final : public Block {
   bool vertical() const { return isVertical; }
   // Vertical blocks: the full-width cell the column was laid out with (fontId as render() resolves it).
   int verticalCellWidth(const GfxRenderer& renderer, int fontId) const;
+  // Vertical blocks: the font word i is drawn in and that font's full-width cell.
+  struct VerticalFace {
+    int fontId;
+    int cellWidth;
+  };
+  VerticalFace verticalFace(const GfxRenderer& renderer, int sectionFontId, uint16_t i) const;
   // Vertical blocks: how far word i runs down the column.
-  int verticalExtent(const GfxRenderer& renderer, int fontId, uint16_t i, int cellWidth) const;
+  int verticalExtent(const GfxRenderer& renderer, uint16_t i, const VerticalFace& face) const;
   // Vertical blocks: the height layoutVerticalColumns stacked word i with, character spacing included.
-  int stackedAdvance(const GfxRenderer& renderer, int fontId, uint16_t i, int cellWidth) const;
+  int stackedAdvance(const GfxRenderer& renderer, uint16_t i, const VerticalFace& face) const;
   // Vertical blocks never hyphenate, so there the style byte's high bit is VERTICAL_FLIP
   // (which shares SMALL_CAPS's value) rather than the hyphen flag.
   EpdFontFamily::Style wordStyle(const uint16_t i) const {

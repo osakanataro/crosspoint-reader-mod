@@ -13,6 +13,7 @@
 #include <memory>
 
 #include "../../src/util/InputDiag.h"
+#include "../GfxRenderer/ScaledGlyph.h"
 #include "ComplexShaper.h"
 #include "EpdFontFamily.h"
 #include "FlashBlobCache.h"
@@ -875,6 +876,7 @@ void SdCardFont::resampleBitmap2Bit(const uint8_t* src, const EpdGlyph& g, uint8
   if (srcW == 0 || srcH == 0 || box.width == 0 || box.height == 0) return;
   const int32_t num = scaleNum_;
   const int32_t den = scaleDen_;
+  const int scale256 = num * 256 / den;
   const auto sample = [&](const int32_t x, const int32_t y) -> uint32_t {
     if (x < 0 || y < 0 || x >= srcW || y >= srcH) return 0;
     const uint32_t pos = static_cast<uint32_t>(y * srcW + x);
@@ -894,7 +896,9 @@ void SdCardFont::resampleBitmap2Bit(const uint8_t* src, const EpdGlyph& g, uint8
       const uint32_t wx = static_cast<uint32_t>(fx & 255);
       const uint32_t v = sample(x0, y0) * (256 - wx) * (256 - wy) + sample(x0 + 1, y0) * wx * (256 - wy) +
                          sample(x0, y0 + 1) * (256 - wx) * wy + sample(x0 + 1, y0 + 1) * wx * wy;  // level * 65536
-      const uint32_t level = (v + 32768) >> 16;                                                    // 0..3
+      // Steepened like a drop cap's: black-and-white drawing paints every non-white level, so the
+      // blended edge would otherwise thicken each stroke.
+      const auto level = static_cast<uint32_t>(scaledGlyph::upscaledLevel(static_cast<int32_t>(v), scale256));
       const uint32_t pos = static_cast<uint32_t>(dy * box.width + dx);
       dst[pos >> 2] |= static_cast<uint8_t>(level << ((3 - (pos & 3)) * 2));
     }

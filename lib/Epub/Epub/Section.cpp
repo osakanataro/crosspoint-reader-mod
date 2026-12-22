@@ -101,7 +101,9 @@ namespace {
 // v81: the OST additions above on top of upstream v80.
 // upstream v81: Support final shaping of Arabic ae (U+06D5).
 // v83: upstream v81 merged into the OST layout (OST had already used 81 and 82).
-constexpr uint8_t SECTION_FILE_VERSION = 83;
+// v84: CSS font-size applies in vertical text, and sizes above the largest installed font file
+//   are drawn enlarged in both writing modes.
+constexpr uint8_t SECTION_FILE_VERSION = 84;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

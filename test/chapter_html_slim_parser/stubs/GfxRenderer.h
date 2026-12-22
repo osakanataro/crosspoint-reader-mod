@@ -109,6 +109,9 @@ class GfxRenderer {
   const std::map<int, EpdFontFamily>& getFontMap() const { return fontMap; }
   void setFontVariantProvider(const FontVariantProvider& provider) { fontVariantProvider_ = provider; }
   int resolveFontVariant(int fontId, float scale) const { return fontVariantProvider_.resolveFont(fontId, scale); }
+  int resolveInstalledFontVariant(int fontId, float scale) const {
+    return fontVariantProvider_.resolveInstalledFont(fontId, scale);
+  }
   // Fixture small caps companion font (0 = none): small caps lowercase letters measure
   // smallCapsAdvance px from it, so layout widths change when it is used.
   int smallCapsCompanion = 0;
@@ -134,7 +137,12 @@ class GfxRenderer {
     return found == fontAscenders.end() ? 12 : found->second;
   }
   int getFontDescenderSize(int) const { return -4; }  // negative, as FreeType reports it
-  int getCjkCellWidth(int) const { return 8; }
+  // Fixture sized fonts: every glyph of the font advances this many px (default 8).
+  std::map<int, int> fontCells;
+  int getCjkCellWidth(int fontId) const {
+    const auto found = fontCells.find(fontId);
+    return found == fontCells.end() ? 8 : found->second;
+  }
   int getSpaceWidth(int, EpdFontFamily::Style) const { return 4; }
   bool sdFont = false;
   mutable size_t coldMeasurements = 0;
@@ -152,7 +160,9 @@ class GfxRenderer {
       if (sdFont && !preparedAdvances.count({measuredFont, static_cast<uint8_t>(style) & 3, measured})) {
         ++coldMeasurements;
       }
-      const int advance = fromCompanion ? smallCapsAdvance : (style & EpdFontFamily::BOLD) ? boldGlyphAdvance : 8;
+      const int advance = fromCompanion                   ? smallCapsAdvance
+                          : (style & EpdFontFamily::BOLD) ? boldGlyphAdvance
+                                                          : getCjkCellWidth(fontId);
       width += advance + trackingBetween(previous, cp, tracking);
       previous = cp;
     }

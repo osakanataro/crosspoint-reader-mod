@@ -174,9 +174,13 @@ class SdCardFontSystem {
   // Served to the renderer through FontVariantProvider. Variant ids derive from the
   // reader font id and point size, so ids cached in section files can be reloaded after
   // eviction or a reboot. Least recently used variants are evicted at the caps below.
-  int resolveVariant(int fontId, float scale);
+  // enlarge: sizes above the largest installed file are drawn by scaling that file up.
+  int resolveVariant(int fontId, float scale, bool enlarge);
   bool loadVariant(int fontId);
-  bool loadCpfontVariant(const SdCardFontFamilyInfo& family, uint8_t pointSize, int fontId);
+  bool loadCpfontVariant(const SdCardFontFamilyInfo& family, uint8_t pointSize, int fontId,
+                         uint8_t sourcePointSize = 0);
+  // A glyph's bitmap grows with the square of the scale, and past this strokes look soft.
+  static constexpr uint8_t MAX_ENLARGE = 2;
   void unloadCpfonts(GfxRenderer& renderer);
   static int variantFontId(int readerFontId, uint8_t pointSize);
 

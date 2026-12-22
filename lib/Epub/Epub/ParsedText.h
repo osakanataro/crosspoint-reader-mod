@@ -65,6 +65,13 @@ class ParsedText {
   int32_t sizeSlotFontIds[MAX_SIZE_SLOTS] = {};
   uint8_t sizeSlotCount = 1;
   int wordFontId(size_t wordIndex, int blockFontId) const;
+  // Loads advance metrics for every SD font the paragraph measures with: the block font and the
+  // size slots. Both writing modes call it before measuring.
+  void ensureParagraphFontsReady(const GfxRenderer& renderer, int fontId) const;
+  // Records per-word fonts on a line or column that mixes sizes. wordIndexAt maps a position in
+  // the block to an index into words[]. False on OOM.
+  template <typename WordIndexAt>
+  bool attachWordFonts(TextBlock& block, int fontId, size_t count, const WordIndexAt& wordIndexAt) const;
   std::vector<std::string> linkTargets;
   // Per-word vertical orientation (tategaki). Populated only in vertical mode, in lockstep
   // with words[]; empty in horizontal mode. Consumed by layoutVerticalColumns.
@@ -240,6 +247,10 @@ class ParsedText {
   int linesAfterCurrentLine() const { return linesAfterCurrent; }
   // Slot for words at an absolute size; reuses a matching slot, or the nearest once all are taken.
   uint8_t sizeSlotFor(float scale, uint32_t family = 0);
+  // Puts words [first, size()) in a size slot, for tokens pushed without one.
+  void setSizeSlotFrom(size_t first, uint8_t slot) {
+    for (size_t i = first; i < wordSizeSlots.size(); ++i) wordSizeSlots[i] = slot;
+  }
   uint8_t sizeSlotsInUse() const { return sizeSlotCount; }
   float sizeSlotScale(uint8_t slot) const { return sizeSlotScales[slot]; }
   uint32_t sizeSlotFamily(uint8_t slot) const { return sizeSlotFamilies[slot]; }
@@ -252,14 +263,15 @@ class ParsedText {
   // Vertical (tategaki) analogue of layoutAndExtractLines: stacks tokens down columns of
   // height columnHeight, applying kinsoku at column boundaries, and emits one TextBlock per
   // column (words positioned by ypos; the page composes columns right-to-left) with the
-  // visible offset of its first token. Consumes emitted words like the horizontal path;
+  // visible offset of its first token and its width: the widest cell in it, at least the
+  // block font's. Smaller cells are centred on that width. Consumes emitted words like the horizontal path;
   // includeLastColumn=false preserves a trailing partial column across mid-block flushes.
   // cjkCellWidthMemo carries the full-width cell advance across paragraphs: a block with
   // an upright word writes its advance there, and a block without one (a pure-Latin
   // paragraph) reads it back instead of falling back to the line height, which is ~40%
   // wider and used to push such columns' ruby into the neighbouring column.
   void layoutVerticalColumns(const GfxRenderer& renderer, int fontId, uint16_t columnHeight,
-                             const std::function<void(std::unique_ptr<TextBlock>, uint32_t)>& processColumn,
+                             const std::function<void(std::unique_ptr<TextBlock>, uint32_t, uint16_t)>& processColumn,
                              int* cjkCellWidthMemo = nullptr, bool includeLastColumn = true,
                              int8_t characterSpacing = 0);
 };
