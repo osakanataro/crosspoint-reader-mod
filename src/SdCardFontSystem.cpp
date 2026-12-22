@@ -671,23 +671,27 @@ int SdCardFontSystem::resolveVariant(const int fontId, const float scale, const 
   return loadCpfontVariant(*family, chosen, id, source) ? id : 0;
 }
 
-bool SdCardFontSystem::loadVariant(const int fontId) {
-  const uint32_t now = millis();
-  FailedVariant* slot = nullptr;
-  for (auto& failed : failedVariants_) {
-    if (failed.fontId != fontId || fontId == 0) continue;
-    if (now - failed.at < VARIANT_RETRY_MS) return false;
-    slot = &failed;
+const SdCardFontSystem::FailedVariant* SdCardFontSystem::recentFailure(const int fontId) const {
+  for (const auto& failed : failedVariants_) {
+    if (failed.fontId == fontId && fontId != 0 && millis() - failed.at < VARIANT_RETRY_MS) return &failed;
   }
-  if (loadVariantNow(fontId)) {
-    if (slot) *slot = FailedVariant{};
-    return true;
-  }
-  if (!slot) {
+  return nullptr;
+}
+
+void SdCardFontSystem::noteFailure(const int fontId) {
+  auto* slot = std::find_if(std::begin(failedVariants_), std::end(failedVariants_),
+                            [fontId](const FailedVariant& failed) { return failed.fontId == fontId; });
+  if (slot == std::end(failedVariants_)) {
     slot = &failedVariants_[failedVariantNext_];
     failedVariantNext_ = (failedVariantNext_ + 1) % std::size(failedVariants_);
   }
-  *slot = {fontId, millis()};
+  *slot = {fontId, millis(), ESP.getMaxAllocHeap()};
+}
+
+bool SdCardFontSystem::loadVariant(const int fontId) {
+  if (recentFailure(fontId)) return false;
+  if (loadVariantNow(fontId)) return true;
+  noteFailure(fontId);
   return false;
 }
 
@@ -741,6 +745,11 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
     InputDiag::noteFontVariant(pointSize, false, ESP.getMaxAllocHeap());
     return false;
   }
+  // Layout is saved, so it retries as soon as memory frees up; until then another read of the
+  // card would fail the same way.
+  static constexpr size_t RETRY_BLOCK_GROWTH = 1024;
+  const FailedVariant* failure = recentFailure(fontId);
+  if (failure && ESP.getMaxAllocHeap() < failure->largestBlock + RETRY_BLOCK_GROWTH) return false;
   if (cpfontVariants_.size() >= MAX_CPFONT_VARIANTS) {
     const auto oldest = std::min_element(cpfontVariants_.begin(), cpfontVariants_.end(),
                                          [](const auto& a, const auto& b) { return a.lastUse < b.lastUse; });
@@ -749,7 +758,10 @@ bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, con
   }
   const bool loaded = manager_.loadFamilyVariant(family, *renderer_, pointSize, fontId, nullptr, sourcePointSize);
   InputDiag::noteFontVariant(pointSize, loaded, ESP.getMaxAllocHeap());
-  if (!loaded) return false;
+  if (!loaded) {
+    noteFailure(fontId);
+    return false;
+  }
   cpfontVariants_.push_back({fontId, ++variantClock_});
   LOG_DBG("SDFS", "Loaded %s %upt variant (heap free %u)", family.name.c_str(), pointSize,
           static_cast<unsigned>(ESP.getFreeHeap()));

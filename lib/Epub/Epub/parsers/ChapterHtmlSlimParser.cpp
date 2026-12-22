@@ -1389,11 +1389,12 @@ void ChapterHtmlSlimParser::addSidewaysToken(std::string token, const EpdFontFam
                                              uint32_t visibleOffset) {
   constexpr auto kSideways = VerticalTextUtils::VerticalBehavior::Sideways;
   // Measured in the font the run is laid out in: the size found for a CSS scale can be well off
-  // it (no smaller file, or no room to load one). A run far shorter than the column in the body
-  // font fits at any size, so ordinary words resolve nothing here.
+  // it (no smaller file, or no room to load one). The nearest file to
+  // a size of at most 3x is under 5x, so a run this short fits whatever is found: ordinary words
+  // resolve nothing here.
   const int columnHeight = openBlockColumnHeight();
   int runFontId = fontId;
-  if (viewportHeight > 0 && renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) * 4 > columnHeight) {
+  if (viewportHeight > 0 && renderer.getTextAdvanceX(fontId, token.c_str(), fontStyle) * 6 > columnHeight) {
     // Ask for the slot, not the CSS size: once the slots run out the nearest one stands in.
     const uint8_t slot = currentSizeSlot();
     runFontId = fontIdForScale(slot != 0 ? currentTextBlock->sizeSlotScale(slot) : currentBlockScale());

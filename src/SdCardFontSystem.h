@@ -196,10 +196,13 @@ class SdCardFontSystem {
   struct FailedVariant {
     int fontId = 0;
     uint32_t at = 0;
+    size_t largestBlock = 0;  // when it failed
   };
   static constexpr uint32_t VARIANT_RETRY_MS = 2000;
   FailedVariant failedVariants_[4] = {};
   uint8_t failedVariantNext_ = 0;
+  const FailedVariant* recentFailure(int fontId) const;
+  void noteFailure(int fontId);
   GfxRenderer* renderer_ = nullptr;
 
   SdCardFontRegistry registry_;
