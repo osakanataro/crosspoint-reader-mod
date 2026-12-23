@@ -97,8 +97,18 @@ void EpubReaderFootnoteSelectActivity::loop() {
   const Button towardNext = verticalText ? Button::ScreenLeft : Button::ScreenRight;
   const bool sidePrev = mappedInput.wasPressed(towardPrev) || (repeat && mappedInput.isPressed(towardPrev));
   const bool sideNext = mappedInput.wasPressed(towardNext) || (repeat && mappedInput.isPressed(towardNext));
-  const bool movePrev = sidePrev || mappedInput.wasPressed(MappedInputManager::Button::ScreenUp);
-  const bool moveNext = sideNext || mappedInput.wasPressed(MappedInputManager::Button::ScreenDown);
+  // Held upright, the side keys sit on the left and right edges, so on a vertical page they follow
+  // the columns with the same swap rule detectPageTurn() uses. In landscape they stay up and down.
+  const auto orientation = renderer.getOrientation();
+  Button edgePrev = Button::ScreenUp;
+  Button edgeNext = Button::ScreenDown;
+  if (verticalText && (orientation == GfxRenderer::Portrait || orientation == GfxRenderer::PortraitInverted)) {
+    const bool swapped = mappedInput.areSidePageButtonsSwapped();
+    edgePrev = swapped ? Button::Up : Button::Down;
+    edgeNext = swapped ? Button::Down : Button::Up;
+  }
+  const bool movePrev = sidePrev || mappedInput.wasPressed(edgePrev);
+  const bool moveNext = sideNext || mappedInput.wasPressed(edgeNext);
   if (movePrev || moveNext) {
     bool needsUpdate = false;
     {
