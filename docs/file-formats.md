@@ -102,6 +102,11 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 89 (OST fork)
+
+Same layout as version 88. Table column widths follow bold, italic and sized cells and
+character references. A table whose cell padding leaves no room for text is stacked.
+
 ### Version 88 (OST fork)
 
 Same layout as version 87. Table cells in horizontal books have no first-line indent,
@@ -508,7 +513,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 88
+#define EXPECTED_VERSION 89
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256

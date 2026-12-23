@@ -2554,11 +2554,60 @@ TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole)
   EXPECT_EQ(padded.padding[1], 40);
   EXPECT_EQ(padded.padding[2], 30);
   EXPECT_EQ(padded.padding[3], 10);
+  parser.viewportWidth = 160;
+  parser.planTableColumns(padded);
+  ASSERT_EQ(parser.tableColumnCount, 4);
+  for (int c = 0; c < 4; ++c) EXPECT_GE(parser.tableColumnWidths[c], padded.padding[c] + padded.minWidth[c]);
+  // Padding that leaves no room for text: no plan, so the rows can stack.
+  parser.viewportWidth = 90;
+  parser.planTableColumns(padded);
+  EXPECT_EQ(parser.tableColumnCount, 0);
+  parser.viewportWidth = 480;
 
   // Punctuation stays with its neighbour, and Latin words are not split.
   const auto mixed = measureTable("<table><tr><td>「あ」。</td><td>well-known</td></tr></table>");
   EXPECT_EQ(mixed.minWidth[0], renderer.getTextAdvanceX(parser.fontId, "「あ」。", EpdFontFamily::REGULAR));
   EXPECT_EQ(mixed.minWidth[1], renderer.getTextAdvanceX(parser.fontId, "well-known", EpdFontFamily::REGULAR));
+
+  // Character references are the characters they stand for.
+  const auto references = measureTable("<table><tr><td>&#x3042;&#12356;&#x3046;</td><td>R&amp;D</td></tr></table>");
+  EXPECT_TRUE(references.breaksCjk[0]);
+  EXPECT_EQ(references.minWidth[0], cell);
+  EXPECT_EQ(references.prefWidth[0], 3 * cell);
+  EXPECT_EQ(references.minWidth[1], renderer.getTextAdvanceX(parser.fontId, "R&D", EpdFontFamily::REGULAR));
+
+  // A long cell saturates instead of wrapping around.
+  std::string longCell;
+  for (int i = 0; i < 9000; ++i) longCell += "あ";
+  EXPECT_EQ(measureTable("<table><tr><td>" + longCell + "</td><td>1</td></tr></table>").prefWidth[0], UINT16_MAX);
+
+  // Bold text is wider, set by an element, by CSS or by Focus Reading.
+  renderer.boldGlyphAdvance = 12;
+  const auto bold = measureTable(
+      "<table><tr><td><b>4,567</b></td><td style=\"font-weight:bold\">4,567</td><td>4,567</td>"
+      "<td>45<strong>67</strong></td></tr></table>");
+  const int boldNumber = renderer.getTextAdvanceX(parser.fontId, "4,567", EpdFontFamily::BOLD);
+  ASSERT_GT(boldNumber, number);
+  EXPECT_EQ(bold.minWidth[0], boldNumber);
+  EXPECT_EQ(bold.minWidth[1], boldNumber);
+  EXPECT_EQ(bold.minWidth[2], number);
+  EXPECT_EQ(bold.minWidth[3], 2 * 8 + 2 * 12);
+  parser.focusReadingEnabled = true;
+  EXPECT_EQ(measureTable("<table><tr><td>4,567</td><td>1</td></tr></table>").minWidth[0], boldNumber);
+  parser.focusReadingEnabled = false;
+
+  // A sized cell is measured in the font it is laid out in.
+  renderer.setFontVariantProvider({nullptr, [](void*, int id, float scale) { return scale > 1.4f ? 77 : id; }});
+  renderer.fontCells[77] = 14;
+  const auto sized = measureTable("<table><tr><td style=\"font-size:1.5em\">4,567</td><td>4,567</td></tr></table>");
+  EXPECT_EQ(sized.minWidth[0], 5 * 14);
+  EXPECT_EQ(sized.minWidth[1], number);
+
+  // Character spacing counts between the characters.
+  parser.characterSpacing = 3;
+  const auto spaced = measureTable("<table><tr><td>一行目</td><td>4,567</td></tr></table>");
+  EXPECT_EQ(spaced.prefWidth[0], 3 * cell + 2 * 3);
+  EXPECT_EQ(spaced.minWidth[1], number + 4 * 3);
 }
 
 TEST_F(ChapterTableBorderTest, RowsUsePlannedColumnWidths) {
