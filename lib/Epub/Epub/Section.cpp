@@ -109,7 +109,8 @@ namespace {
 // v87: Table columns are measured with the CJK line break rules.
 // v88: Table cells have no first-line indent; column widths include author padding.
 // v89: Column widths follow bold, italic and sized cells and character references.
-constexpr uint8_t SECTION_FILE_VERSION = 89;
+// v90: Column widths follow row and span styles, and cells with colspan=1.
+constexpr uint8_t SECTION_FILE_VERSION = 90;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

@@ -2596,18 +2596,40 @@ TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole)
   EXPECT_EQ(measureTable("<table><tr><td>4,567</td><td>1</td></tr></table>").minWidth[0], boldNumber);
   parser.focusReadingEnabled = false;
 
+  // Style set by the row or by a span counts, up to its closing tag.
+  const auto nested = measureTable(
+      "<table><tr style='font-weight:bold'><td>4,567</td><td>1</td></tr>"
+      "<tr><td>1</td><td><span style='font-weight:bold'>4,</span>567</td></tr></table>");
+  EXPECT_EQ(nested.minWidth[0], boldNumber);
+  EXPECT_EQ(nested.minWidth[1], 2 * 12 + 3 * 8);
+
+  // colspan=1 is an ordinary cell, and names inside another value are not attributes.
+  const auto spans = measureTable(
+      "<table><tr><td colspan=\"1\">4,567</td><td title=\"a colspan='2' b\">4,567</td><td colspan=\"2\">4,567</td>"
+      "</tr></table>");
+  EXPECT_EQ(spans.minWidth[0], number);
+  EXPECT_EQ(spans.minWidth[1], number);
+  EXPECT_EQ(spans.minWidth[2], 0);
+
   // A sized cell is measured in the font it is laid out in.
   renderer.setFontVariantProvider({nullptr, [](void*, int id, float scale) { return scale > 1.4f ? 77 : id; }});
   renderer.fontCells[77] = 14;
   const auto sized = measureTable("<table><tr><td style=\"font-size:1.5em\">4,567</td><td>4,567</td></tr></table>");
   EXPECT_EQ(sized.minWidth[0], 5 * 14);
   EXPECT_EQ(sized.minWidth[1], number);
+  const auto sizedCjk = measureTable("<table><tr><td style=\"font-size:1.5em\">一二三四五六</td><td>4,567</td><td>" +
+                                     note + "</td></tr></table>");
+  parser.viewportWidth = 240;
+  parser.planTableColumns(sizedCjk);
+  EXPECT_GE(parser.tableColumnWidths[0], 6 * 14 + 8);
 
   // Character spacing counts between the characters.
   parser.characterSpacing = 3;
   const auto spaced = measureTable("<table><tr><td>一行目</td><td>4,567</td></tr></table>");
   EXPECT_EQ(spaced.prefWidth[0], 3 * cell + 2 * 3);
   EXPECT_EQ(spaced.minWidth[1], number + 4 * 3);
+  const std::string longWord(60, 'x');  // longer than the scan buffer
+  EXPECT_EQ(measureTable("<table><tr><td>" + longWord + "</td><td>1</td></tr></table>").minWidth[0], 60 * 8 + 59 * 3);
 }
 
 TEST_F(ChapterTableBorderTest, RowsUsePlannedColumnWidths) {

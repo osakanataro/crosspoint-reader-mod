@@ -1901,6 +1901,7 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
   bool spacePending = false;
   char tagText[160];
   size_t tagLength = 0;
+  char lastTagChar = 0;
   bool inTag = false;
   char entity[16];
   size_t entityLength = 0;  // nonzero inside an entity
@@ -1910,13 +1911,26 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
   bool inCell = false;
   bool skipCell = false;
   bool inRowGroup = false;  // inside thead, tbody or tfoot
-  size_t lastCellTag = 0;   // hash of the cell tag the four values below were resolved for
+  size_t lastCellTag = 0;   // hash of the cell tag cellPadding and cellState were resolved for
   uint16_t cellPadding = TABLE_CELL_HORIZONTAL_PADDING * 2;
-  bool cellBold = false;
-  bool cellItalic = false;
-  int cellFontId = fontId;
-  int boldTags = 0;  // open b and strong elements in the cell
-  int italicTags = 0;
+  struct TextState {
+    float scale = 1.0f;
+    bool bold = false;
+    bool italic = false;
+  };
+  constexpr size_t MAX_INLINE_LEVELS = 8;
+  TextState tableState;
+  {
+    BlockStyle inherited;
+    applyBlockFontScale(inherited, CssStyle{}, "td");
+    tableState = {inherited.fontScale, effectiveBold, effectiveItalic};
+  }
+  TextState groupState = tableState;
+  TextState rowState = tableState;
+  TextState cellState = tableState;
+  TextState inlineStates[MAX_INLINE_LEVELS];  // open inline elements of the cell
+  size_t inlineLevel = 0;                     // may exceed the array: deeper elements keep the style
+  int textFontId = fontId;
   int lineWidth = 0;
   EpdFontFamily::Style style = EpdFontFamily::REGULAR;
 
@@ -1935,12 +1949,12 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
     // Focus Reading sets the head of a word bold. Measure all of it bold, which is never narrower.
     const auto wordStyle = focusReadingEnabled ? static_cast<EpdFontFamily::Style>(style | EpdFontFamily::BOLD) : style;
     if (sdFont) {
-      renderer.ensureSdCardFontReady(cellFontId, word, static_cast<uint8_t>((1u << style) | (1u << wordStyle)));
+      renderer.ensureSdCardFontReady(textFontId, word, static_cast<uint8_t>((1u << style) | (1u << wordStyle)));
     }
     const auto measureUnit = [&](const char* text) {
       const auto* first = reinterpret_cast<const uint8_t*>(text);
       const auto unitStyle = utf8IsCjkBreakable(utf8NextCodepoint(&first)) ? style : wordStyle;
-      return renderer.getTextAdvanceX(cellFontId, text, unitStyle, characterSpacing);
+      return renderer.getTextAdvanceX(textFontId, text, unitStyle, characterSpacing);
     };
     const auto* cursor = reinterpret_cast<const uint8_t*>(word);
     char* unitStart = word;
@@ -1956,7 +1970,11 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
         finishUnit();
         lineWidth += characterSpacing;
         out.breaksCjk[column] = true;
+        out.cjkCell[column] =
+            std::max<uint16_t>(out.cjkCell[column], static_cast<uint16_t>(renderer.getCjkCellWidth(textFontId)));
         unitStart = at;
+      } else if (at == word && previousCp != 0) {
+        unitWidth += characterSpacing;  // the word goes on from the previous chunk
       }
       previousCp = cp;
     }
@@ -1980,57 +1998,71 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
   };
   const auto attribute = [&](const std::string_view key) -> std::string_view {
     const std::string_view text(tagText, tagLength);
-    for (size_t at = text.find(key); at != std::string_view::npos; at = text.find(key, at + 1)) {
-      if (at == 0 || !isWhitespace(text[at - 1])) continue;
-      size_t open = at + key.size();
-      while (open < text.size() && (isWhitespace(text[open]) || text[open] == '=')) ++open;
-      if (open >= text.size() || (text[open] != '"' && text[open] != '\'')) continue;
-      const size_t end = text.find(text[open], open + 1);
-      if (end != std::string_view::npos) return text.substr(open + 1, end - open - 1);
+    size_t at = 0;
+    while (at < text.size() && !isWhitespace(text[at])) ++at;  // element name
+    while (at < text.size()) {
+      while (at < text.size() && isWhitespace(text[at])) ++at;
+      const size_t nameStart = at;
+      while (at < text.size() && !isWhitespace(text[at]) && text[at] != '=') ++at;
+      const std::string_view name = text.substr(nameStart, at - nameStart);
+      while (at < text.size() && (isWhitespace(text[at]) || text[at] == '=')) ++at;
+      if (at >= text.size() || (text[at] != '"' && text[at] != '\'')) return {};
+      const size_t end = text.find(text[at], at + 1);
+      if (end == std::string_view::npos) return {};
+      if (name == key) return text.substr(at + 1, end - at - 1);
+      at = end + 1;
     }
     return {};
   };
-  // Row groups and rows have not been parsed yet; their slots are rewritten when they are.
-  const auto noteAncestor = [&](const std::string_view tag, const size_t level) {
-    const size_t index = static_cast<size_t>(depth) + level;
-    if (cssParser && index < MAX_CSS_ANCESTORS) {
+  // Style of the element in tagText, whose parent is `level` levels below the table. Its ancestor
+  // slot has not been parsed yet and is rewritten when it is.
+  const auto resolveTag = [&](const std::string_view tag, const size_t level) -> CssStyle {
+    if (!cssParser) return {};
+    const size_t index = static_cast<size_t>(depth) + 1 + level;
+    CssStyle css = cssParser->resolveStyle(tag, attribute("class"), attribute("id"), cssAncestors.data(),
+                                           index <= MAX_CSS_ANCESTORS ? index : 0);
+    if (index < MAX_CSS_ANCESTORS) {
       cssAncestors[index] = CssParser::makeAncestor(tag, attribute("class"), attribute("id"));
     }
+    const std::string_view inlineStyle = attribute("style");
+    if (!inlineStyle.empty()) css.applyOver(CssParser::parseInlineStyle(inlineStyle));
+    return css;
   };
-  const auto updateStyle = [&] {
-    style = static_cast<EpdFontFamily::Style>(
-        (cellBold || boldTags > 0 ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR) |
-        (cellItalic || italicTags > 0 ? EpdFontFamily::ITALIC : EpdFontFamily::REGULAR));
+  const auto applyWeightAndSlant = [](TextState& state, const CssStyle& css) {
+    if (css.hasFontWeight() && css.fontWeight != CssFontWeight::Inherit) {
+      state.bold = css.fontWeight == CssFontWeight::Bold;
+    }
+    if (css.hasFontStyle() && css.fontStyle != CssFontStyle::Inherit) {
+      state.italic = css.fontStyle == CssFontStyle::Italic;
+    }
+  };
+  const auto applySize = [](TextState& state, const CssStyle& css) {
+    if (!css.hasFontSize()) return;
+    state.scale = css.fontSize.unit == CssUnit::Rem ? css.fontSize.value : state.scale * css.fontSize.value;
+  };
+  const auto useState = [&](const TextState& state) {
+    style = static_cast<EpdFontFamily::Style>((state.bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR) |
+                                              (state.italic ? EpdFontFamily::ITALIC : EpdFontFamily::REGULAR));
+    textFontId = fontIdForScale(std::clamp(state.scale, 0.5f, 3.0f));
   };
   const auto resolveCell = [&](const std::string_view tag) {
     const size_t hash = std::hash<std::string_view>{}(std::string_view(tagText, tagLength));
     if (hash == lastCellTag) return;
     // A tag cut at the end of the buffer may share its start with another one.
     lastCellTag = tagLength + 1 < sizeof(tagText) ? hash : 0;
-    cellBold = effectiveBold || tag == "th";
-    cellItalic = effectiveItalic;
-    if (!cssParser) return;
-    const size_t cellDepth = static_cast<size_t>(depth) + (inRowGroup ? 3 : 2);
-    CssStyle cell = cssParser->resolveStyle(tag, attribute("class"), attribute("id"), cssAncestors.data(),
-                                            cellDepth <= MAX_CSS_ANCESTORS ? cellDepth : 0);
-    const std::string_view inlineStyle = attribute("style");
-    if (!inlineStyle.empty()) cell.applyOver(CssParser::parseInlineStyle(inlineStyle));
-    cellPadding = static_cast<uint16_t>(tableCellSidePadding(cell.hasPaddingLeft(), cell.paddingLeft) +
-                                        tableCellSidePadding(cell.hasPaddingRight(), cell.paddingRight));
-    if (cell.hasFontWeight() && cell.fontWeight != CssFontWeight::Inherit) {
-      cellBold = cell.fontWeight == CssFontWeight::Bold;
-    }
-    if (cell.hasFontStyle() && cell.fontStyle != CssFontStyle::Inherit) {
-      cellItalic = cell.fontStyle == CssFontStyle::Italic;
-    }
-    BlockStyle scaled;
-    applyBlockFontScale(scaled, cell, "td");
-    cellFontId = fontIdForScale(scaled.fontScale);
+    const CssStyle css = resolveTag(tag, inRowGroup ? 2 : 1);
+    cellState = rowState;
+    if (tag == "th") cellState.bold = true;
+    applyWeightAndSlant(cellState, css);
+    applySize(cellState, css);
+    cellPadding = static_cast<uint16_t>(tableCellSidePadding(css.hasPaddingLeft(), css.paddingLeft) +
+                                        tableCellSidePadding(css.hasPaddingRight(), css.paddingRight));
   };
   // Returns 1 when the table ends, -1 when it cannot be planned, 0 otherwise.
   const auto handleTag = [&]() -> int {
     tagText[tagLength] = '\0';
     const bool closing = tagText[0] == '/';
+    const bool selfClosing = lastTagChar == '/' && !closing;
     const char* name = tagText + (closing ? 1 : 0);
     size_t nameLength = 0;
     while (name[nameLength] && !isWhitespace(name[nameLength]) && name[nameLength] != '/') ++nameLength;
@@ -2048,37 +2080,59 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
       if (inCell) finishLine();
       inCell = false;
       inRowGroup = !closing;
-      if (!closing) noteAncestor(tag, 1);
+      groupState = tableState;
+      if (!closing) {
+        const CssStyle css = resolveTag(tag, 0);
+        applyWeightAndSlant(groupState, css);
+        applySize(groupState, css);
+      }
     } else if (tag == "tr" && !closing) {
       if (inCell) finishLine();
       inCell = false;
       column = -1;
-      noteAncestor(tag, inRowGroup ? 2 : 1);
+      rowState = groupState;
+      applyWeightAndSlant(rowState, resolveTag(tag, inRowGroup ? 1 : 0));  // a row's font-size has no effect
       lastCellTag = 0;
     } else if (tag == "td" || tag == "th") {
       if (inCell) finishLine();
       inCell = !closing;
       if (!closing) {
         // Spanning cells lay out as stacked rows, so they don't shape the grid.
-        skipCell = strstr(tagText, "colspan") != nullptr || strstr(tagText, "rowspan") != nullptr;
+        skipCell = parseTableSpan(std::string(attribute("colspan")).c_str()) > 1 ||
+                   parseTableSpan(std::string(attribute("rowspan")).c_str()) > 1;
         if (++column >= static_cast<int>(MAX_GRID_TABLE_COLUMNS)) return -1;
         out.columns = static_cast<uint8_t>(std::max<int>(out.columns, column + 1));
-        boldTags = italicTags = 0;
+        inlineLevel = 0;
         if (!skipCell) {
           resolveCell(tag);
-          updateStyle();
+          useState(cellState);
           out.padding[column] = std::max(out.padding[column], cellPadding);
         }
       }
-    } else if (tag == "b" || tag == "strong" || tag == "i" || tag == "em") {
-      flushChunk();  // the word goes on in the new style
-      int& open = tag[0] == 'b' || tag[0] == 's' ? boldTags : italicTags;
-      open = std::max(0, open + (closing ? -1 : 1));
-      updateStyle();
     } else if (tag == "br") {
       finishLine();
     } else if (tag == "p" || tag == "div" || tag == "li" || (tag.size() == 2 && tag[0] == 'h')) {
       finishWord();  // block markup inside a cell collapses to a word boundary
+    } else if (inCell && !skipCell && nameLength > 0 && name[0] != '!' && name[0] != '?' && !selfClosing &&
+               tag != "img" && tag != "hr" && tag != "wbr") {
+      flushChunk();  // the word goes on in the new style
+      const auto openState = [&]() -> const TextState& {
+        return inlineLevel == 0 ? cellState : inlineStates[std::min(inlineLevel, MAX_INLINE_LEVELS) - 1];
+      };
+      if (closing) {
+        if (inlineLevel > 0) --inlineLevel;
+      } else {
+        TextState state = openState();
+        const CssStyle css = resolveTag(tag, (inRowGroup ? 3 : 2) + inlineLevel);
+        applyWeightAndSlant(state, css);
+        if (tag == "b" || tag == "strong") state.bold = true;
+        if (tag == "i" || tag == "em") state.italic = true;
+        if (!css.hasFontSize() && tag == "big") state.scale *= 1.2f;
+        applySize(state, css);
+        if (inlineLevel < MAX_INLINE_LEVELS) inlineStates[inlineLevel] = state;
+        ++inlineLevel;
+      }
+      useState(openState());
     }
     return 0;
   };
@@ -2101,6 +2155,7 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
           if (result != 0) return result > 0 && out.columns >= 2;
           continue;
         }
+        lastTagChar = c;
         if (tagLength + 1 < sizeof(tagText)) {
           tagText[tagLength++] = c;
         }
@@ -2109,6 +2164,7 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
       if (c == '<') {
         inTag = true;
         tagLength = 0;
+        lastTagChar = 0;
         continue;
       }
       if (!inCell || skipCell || tableNesting != 1) continue;
@@ -2170,10 +2226,11 @@ void ChapterHtmlSlimParser::planTableColumns(const TableColumnMeasure& measure) 
     int widened[MAX_GRID_TABLE_COLUMNS];
     int total = 0;
     for (int c = 0; c < columns; ++c) {
-      widened[c] = measure.breaksCjk[c]
-                       ? std::max(minWidth[c],
-                                  std::min(prefWidth[c], chars * cjkCell + (chars - 1) * characterSpacing + padding[c]))
-                       : minWidth[c];
+      widened[c] =
+          measure.breaksCjk[c]
+              ? std::max(minWidth[c], std::min(prefWidth[c], chars * std::max<int>(measure.cjkCell[c], cjkCell) +
+                                                                 (chars - 1) * characterSpacing + padding[c]))
+              : minWidth[c];
       total += widened[c];
     }
     if (total > available) continue;

@@ -102,6 +102,11 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 90 (OST fork)
+
+Same layout as version 89. Table column widths follow the style of rows and inline
+elements, and cells with `colspan="1"` or `rowspan="1"` count.
+
 ### Version 89 (OST fork)
 
 Same layout as version 88. Table column widths follow bold, italic and sized cells and
@@ -513,7 +518,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 89
+#define EXPECTED_VERSION 90
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256

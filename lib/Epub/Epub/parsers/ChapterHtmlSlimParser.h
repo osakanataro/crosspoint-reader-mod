@@ -235,6 +235,7 @@ class ChapterHtmlSlimParser {
     uint16_t minWidth[MAX_GRID_TABLE_COLUMNS] = {};   // longest word or unbreakable CJK run
     uint16_t prefWidth[MAX_GRID_TABLE_COLUMNS] = {};  // longest unwrapped line
     bool breaksCjk[MAX_GRID_TABLE_COLUMNS] = {};      // holds CJK text that can wrap without spaces
+    uint16_t cjkCell[MAX_GRID_TABLE_COLUMNS] = {};    // widest CJK character cell among its fonts
     uint16_t padding[MAX_GRID_TABLE_COLUMNS] = {};    // widest left + right cell padding
     uint8_t columns = 0;
   };
