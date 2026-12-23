@@ -111,7 +111,8 @@ namespace {
 // v89: Column widths follow bold, italic and sized cells and character references.
 // v90: Column widths follow row and span styles, and cells with colspan=1.
 // v91: Tables with an empty column keep their planned widths, and nested sizes match the layout.
-constexpr uint8_t SECTION_FILE_VERSION = 91;
+// v92: Planned columns with wide empty cells stay within the page.
+constexpr uint8_t SECTION_FILE_VERSION = 92;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

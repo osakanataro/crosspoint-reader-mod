@@ -2174,6 +2174,10 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
         entity[entityLength] = '\0';
         const std::string text = tableEntityText(entity, entityLength);
         entityLength = 0;
+        if (text.size() == 1 && isWhitespace(text[0])) {
+          finishWord();
+          continue;
+        }
         if (wordLength + text.size() >= sizeof(word)) flushChunk();
         if (text.size() < sizeof(word)) {
           memcpy(word + wordLength, text.data(), text.size());
@@ -2238,6 +2242,12 @@ void ChapterHtmlSlimParser::planTableColumns(const TableColumnMeasure& measure) 
     minTotal = total;
     break;
   }
+  // Empty columns never shrink: there is only padding in them.
+  int emptyTotal = 0;
+  for (int c = 0; c < columns; ++c) {
+    if (measure.minWidth[c] == 0) emptyTotal += minWidth[c];
+  }
+  if (emptyTotal >= available) return;
   int assigned = 0;
   for (int c = 0; c < columns; ++c) {
     int width;
@@ -2245,12 +2255,13 @@ void ChapterHtmlSlimParser::planTableColumns(const TableColumnMeasure& measure) 
       width = prefWidth[c] + (available - prefTotal) * prefWidth[c] / prefTotal;
     } else if (minTotal <= available) {
       width = minWidth[c] + (available - minTotal) * (prefWidth[c] - minWidth[c]) / (prefTotal - minTotal);
+    } else if (measure.minWidth[c] == 0) {
+      width = minWidth[c];
     } else {
-      width = available * minWidth[c] / minTotal;
+      width = (available - emptyTotal) * minWidth[c] / (minTotal - emptyTotal);
     }
     if (c + 1 == columns) width = available - assigned;
-    if (measure.minWidth[c] == 0) width = std::max(width, padding[c] + 1);  // an empty column needs no more
-    if (width <= padding[c]) return;                                        // no room for text: let the rows stack
+    if (width <= padding[c]) return;  // no room for text: let the rows stack
     tableColumnWidths[c] = static_cast<uint16_t>(width);
     assigned += width;
   }

@@ -102,6 +102,11 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 92 (OST fork)
+
+Same layout as version 91. Table columns stay within the page when empty cells have wide
+padding, and a character reference to a space separates words when columns are measured.
+
 ### Version 91 (OST fork)
 
 Same layout as version 90. Tables with an empty column keep their planned column widths,
@@ -523,7 +528,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 91
+#define EXPECTED_VERSION 92
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256

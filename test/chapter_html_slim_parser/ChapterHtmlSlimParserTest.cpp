@@ -2597,6 +2597,9 @@ TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole)
   EXPECT_EQ(references.prefWidth[0], 3 * cell);
   EXPECT_EQ(references.minWidth[1], renderer.getTextAdvanceX(parser.fontId, "R&D", EpdFontFamily::REGULAR));
 
+  const auto spaceReference = measureTable("<table><tr><td>alpha&#32;beta</td><td>1</td></tr></table>");
+  EXPECT_EQ(spaceReference.minWidth[0], renderer.getTextAdvanceX(parser.fontId, "alpha", EpdFontFamily::REGULAR));
+
   // A long cell saturates instead of wrapping around.
   std::string longCell;
   for (int i = 0; i < 9000; ++i) longCell += "あ";
@@ -2643,6 +2646,19 @@ TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole)
   EXPECT_GT(parser.tableColumnWidths[0], 8);
   EXPECT_GE(parser.tableColumnWidths[1], 25 * 8 + 8);
   EXPECT_EQ(parser.tableColumnWidths[0] + parser.tableColumnWidths[1] + parser.tableColumnWidths[2], 480);
+
+  // Too narrow for the number: the empty column stays, and the widths still add up to the page.
+  parser.viewportWidth = 220;
+  parser.planTableColumns(withEmpty);
+  ASSERT_EQ(parser.tableColumnCount, 3);
+  EXPECT_EQ(parser.tableColumnWidths[0], withEmpty.padding[0] + 1);
+  EXPECT_EQ(parser.tableColumnWidths[0] + parser.tableColumnWidths[1] + parser.tableColumnWidths[2], 220);
+  // Empty columns whose padding alone is wider than the page: no plan.
+  parser.viewportWidth = 480;
+  parser.planTableColumns(
+      measureTable("<table><tr><td>1</td><td style='padding:0 120px'></td><td style='padding:0 120px'>"
+                   "</td><td style='padding:0 120px'></td></tr></table>"));
+  EXPECT_EQ(parser.tableColumnCount, 0);
 
   // A sized cell is measured in the font it is laid out in.
   renderer.setFontVariantProvider({nullptr, [](void*, int id, float scale) { return scale > 1.4f ? 77 : id; }});
