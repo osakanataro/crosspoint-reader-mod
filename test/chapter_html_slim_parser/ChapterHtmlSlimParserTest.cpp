@@ -2495,6 +2495,27 @@ TEST_F(ChapterTableBorderTest, CellsHaveNoFirstLineIndent) {
   EXPECT_EQ(parser.currentTextBlock->paragraphIndentSpaces, 3);
 }
 
+// The column scan follows the layout: a row group's weight reaches the cells, its font-size does not.
+TEST_F(ChapterTableBorderTest, RowGroupStyleReachesCells) {
+  open("table", nullptr);
+  open("tbody", "font-weight: bold; font-size: 1.5em");
+  open("tr", nullptr);
+  open("td", nullptr);
+  EXPECT_TRUE(parser.effectiveBold);
+  EXPECT_FLOAT_EQ(parser.currentTextBlock->getBlockStyle().fontScale, 1.0f);
+  EXPECT_FLOAT_EQ(parser.currentBlockScale(), 1.0f);
+  close("td");
+  close("tr");
+  close("tbody");
+  open("tr", nullptr);
+  open("td", nullptr);
+  EXPECT_FALSE(parser.effectiveBold);
+  EXPECT_FLOAT_EQ(parser.currentTextBlock->getBlockStyle().fontScale, 1.0f);
+  close("td");
+  close("tr");
+  close("table");
+}
+
 TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole) {
   const ScopedTempDir tempDir;
   const auto path = tempDir.path() / "table-cjk.xhtml";
@@ -2611,12 +2632,37 @@ TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole)
   EXPECT_EQ(spans.minWidth[1], number);
   EXPECT_EQ(spans.minWidth[2], 0);
 
+  // An empty column keeps the plan, so the number beside it stays whole.
+  std::string manyWords;
+  for (int i = 0; i < 67; ++i) manyWords += "a ";
+  const auto withEmpty =
+      measureTable("<table><tr><td></td><td>" + std::string(25, '1') + "</td><td>" + manyWords + "</td></tr></table>");
+  parser.viewportWidth = 480;
+  parser.planTableColumns(withEmpty);
+  ASSERT_EQ(parser.tableColumnCount, 3);
+  EXPECT_GT(parser.tableColumnWidths[0], 8);
+  EXPECT_GE(parser.tableColumnWidths[1], 25 * 8 + 8);
+  EXPECT_EQ(parser.tableColumnWidths[0] + parser.tableColumnWidths[1] + parser.tableColumnWidths[2], 480);
+
   // A sized cell is measured in the font it is laid out in.
   renderer.setFontVariantProvider({nullptr, [](void*, int id, float scale) { return scale > 1.4f ? 77 : id; }});
   renderer.fontCells[77] = 14;
   const auto sized = measureTable("<table><tr><td style=\"font-size:1.5em\">4,567</td><td>4,567</td></tr></table>");
   EXPECT_EQ(sized.minWidth[0], 5 * 14);
   EXPECT_EQ(sized.minWidth[1], number);
+  // Sizes nest as in the layout: the cell is limited to 0.5 before the span doubles it, and a row
+  // group's size has no effect.
+  renderer.setFontVariantProvider({nullptr, [](void*, int id, float scale) {
+                                     if (scale > 1.4f) return 77;
+                                     return scale < 0.9f ? 78 : id;
+                                   }});
+  renderer.fontCells[78] = 5;
+  const auto nestedSizes = measureTable(
+      "<table><tbody style='font-size:1.5em'><tr><td style='font-size:0.25em'><span style='font-size:2em'>4,567</span>"
+      "</td><td><small>4,567</small></td><td>4,567</td></tr></tbody></table>");
+  EXPECT_EQ(nestedSizes.minWidth[0], number);
+  EXPECT_EQ(nestedSizes.minWidth[1], 5 * 5);
+  EXPECT_EQ(nestedSizes.minWidth[2], number);
   const auto sizedCjk = measureTable("<table><tr><td style=\"font-size:1.5em\">一二三四五六</td><td>4,567</td><td>" +
                                      note + "</td></tr></table>");
   parser.viewportWidth = 240;

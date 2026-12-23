@@ -2055,6 +2055,7 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
     if (tag == "th") cellState.bold = true;
     applyWeightAndSlant(cellState, css);
     applySize(cellState, css);
+    cellState.scale = std::clamp(cellState.scale, 0.5f, 3.0f);  // as in applyBlockFontScale()
     cellPadding = static_cast<uint16_t>(tableCellSidePadding(css.hasPaddingLeft(), css.paddingLeft) +
                                         tableCellSidePadding(css.hasPaddingRight(), css.paddingRight));
   };
@@ -2082,9 +2083,7 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
       inRowGroup = !closing;
       groupState = tableState;
       if (!closing) {
-        const CssStyle css = resolveTag(tag, 0);
-        applyWeightAndSlant(groupState, css);
-        applySize(groupState, css);
+        applyWeightAndSlant(groupState, resolveTag(tag, 0));  // the layout ignores its font-size, as for a row
       }
     } else if (tag == "tr" && !closing) {
       if (inCell) finishLine();
@@ -2128,6 +2127,7 @@ bool ChapterHtmlSlimParser::measureTableColumns(HalFile& file, TableColumnMeasur
         if (tag == "b" || tag == "strong") state.bold = true;
         if (tag == "i" || tag == "em") state.italic = true;
         if (!css.hasFontSize() && tag == "big") state.scale *= 1.2f;
+        if (!css.hasFontSize() && tag == "small") state.scale *= 0.83f;
         applySize(state, css);
         if (inlineLevel < MAX_INLINE_LEVELS) inlineStates[inlineLevel] = state;
         ++inlineLevel;
@@ -2214,7 +2214,7 @@ void ChapterHtmlSlimParser::planTableColumns(const TableColumnMeasure& measure) 
   int prefTotal = 0;
   for (int c = 0; c < columns; ++c) {
     padding[c] = std::max<int>(measure.padding[c], TABLE_CELL_HORIZONTAL_PADDING * 2);
-    minWidth[c] = measure.minWidth[c] + padding[c];
+    minWidth[c] = std::max<int>(measure.minWidth[c], 1) + padding[c];
     prefWidth[c] = std::max(minWidth[c], measure.prefWidth[c] + padding[c]);
     minTotal += minWidth[c];
     prefTotal += prefWidth[c];
@@ -2249,7 +2249,8 @@ void ChapterHtmlSlimParser::planTableColumns(const TableColumnMeasure& measure) 
       width = available * minWidth[c] / minTotal;
     }
     if (c + 1 == columns) width = available - assigned;
-    if (width <= padding[c]) return;  // no room for text: let the rows stack
+    if (measure.minWidth[c] == 0) width = std::max(width, padding[c] + 1);  // an empty column needs no more
+    if (width <= padding[c]) return;                                        // no room for text: let the rows stack
     tableColumnWidths[c] = static_cast<uint16_t>(width);
     assigned += width;
   }

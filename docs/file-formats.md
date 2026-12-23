@@ -102,6 +102,11 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 91 (OST fork)
+
+Same layout as version 90. Tables with an empty column keep their planned column widths,
+and nested font sizes in cells are measured as they are laid out.
+
 ### Version 90 (OST fork)
 
 Same layout as version 89. Table column widths follow the style of rows and inline
@@ -518,7 +523,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 90
+#define EXPECTED_VERSION 91
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
