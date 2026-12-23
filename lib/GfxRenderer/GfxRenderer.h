@@ -84,7 +84,6 @@ class GfxRenderer {
         std::begin(cjkCellWidths_), std::end(cjkCellWidths_),
         [fontId](const CjkCellMemo& m) { return m.width != 0 && m.fontId == fontId; }, CjkCellMemo{});
   }
-  void forgetCjkCellWidths() const { std::fill(std::begin(cjkCellWidths_), std::end(cjkCellWidths_), CjkCellMemo{}); }
   // TTF (vector) fonts: rebuilt per page by ensureSdCardFontReady(). Mutable for
   // the same reason as sdCardFonts_ (const layout path triggers a rebuild).
   mutable std::map<int, TtfEpdFont*> ttfFonts_;
@@ -153,8 +152,6 @@ class GfxRenderer {
   // fonts.
   void ensureSdGlyphsResident(int fontId, const char* text, EpdFontFamily::Style style, bool metadataOnly) const;
 
-  void renderChar(const EpdFontFamily& fontFamily, uint32_t cp, int* x, int* y, bool pixelState,
-                  EpdFontFamily::Style style) const;
   void freeBwBufferChunks();
   template <Color color>
   void drawPixelDither(int x, int y) const;
@@ -210,10 +207,6 @@ class GfxRenderer {
   bool isFontCacheScanning() const;
   const std::map<int, EpdFontFamily>& getFontMap() const { return fontMap; }
   void registerSdCardFont(int fontId, SdCardFont* font) { sdCardFonts_[fontId] = font; }
-  void clearSdCardFonts() {
-    sdCardFonts_.clear();
-    forgetCjkCellWidths();
-  }
   const std::map<int, SdCardFont*>& getSdCardFonts() const { return sdCardFonts_; }
   bool isSdCardFont(int fontId) const { return sdCardFonts_.count(fontId) > 0; }
 

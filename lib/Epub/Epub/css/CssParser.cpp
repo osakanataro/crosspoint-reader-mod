@@ -463,7 +463,7 @@ constexpr size_t STYLE_LENGTH_FIELD_COUNT = STYLE_LENGTH_FIELDS.size();
 constexpr size_t STYLE_WIRE_BYTES = 5 + STYLE_LENGTH_FIELD_COUNT * (sizeof(decltype(CssLength::value)) + 1) + 6 + 14 +
                                     2 + sizeof(uint32_t) + sizeof(uint32_t) + 1;
 // Second defined-flags byte (OST): text-emphasis, text-orientation, max-height, max-width.
-constexpr uint8_t CSS_DEFINED_EXTRA_MASK = 0x0f;
+constexpr uint8_t CSS_DEFINED_EXTRA_MASK = (1u << (CSS_PROPERTY_FLAG_COUNT - 32)) - 1;
 constexpr uint8_t MAX_INITIAL_LETTER = 6;
 
 void encodeStyleWire(const CssStyle& style, uint8_t (&out)[STYLE_WIRE_BYTES]) {
@@ -501,49 +501,13 @@ void encodeStyleWire(const CssStyle& style, uint8_t (&out)[STYLE_WIRE_BYTES]) {
   out[offset++] = static_cast<uint8_t>(style.textEmphasis);
   out[offset++] = static_cast<uint8_t>(style.textOrientation);
 
-  uint32_t definedBits = 0;
-  if (style.defined.textAlign) definedBits |= 1 << 0;
-  if (style.defined.fontStyle) definedBits |= 1 << 1;
-  if (style.defined.fontWeight) definedBits |= 1 << 2;
-  if (style.defined.textDecoration) definedBits |= 1 << 3;
-  if (style.defined.textIndent) definedBits |= 1 << 4;
-  if (style.defined.marginTop) definedBits |= 1 << 5;
-  if (style.defined.marginBottom) definedBits |= 1 << 6;
-  if (style.defined.marginLeft) definedBits |= 1 << 7;
-  if (style.defined.marginRight) definedBits |= 1 << 8;
-  if (style.defined.paddingTop) definedBits |= 1 << 9;
-  if (style.defined.paddingBottom) definedBits |= 1 << 10;
-  if (style.defined.paddingLeft) definedBits |= 1 << 11;
-  if (style.defined.paddingRight) definedBits |= 1 << 12;
-  if (style.defined.imageHeight) definedBits |= 1 << 13;
-  if (style.defined.imageWidth) definedBits |= 1 << 14;
-  if (style.defined.display) definedBits |= 1 << 15;
-  if (style.defined.direction) definedBits |= 1 << 16;
-  if (style.defined.verticalAlign) definedBits |= 1 << 17;
-  if (style.defined.listStyleType) definedBits |= 1 << 18;
-  if (style.defined.fontSize) definedBits |= 1 << 19;
-  if (style.defined.smallCaps) definedBits |= 1 << 20;
-  if (style.defined.pageBreakBefore) definedBits |= 1 << 21;
-  if (style.defined.pageBreakAfter) definedBits |= 1 << 22;
-  if (style.defined.borderTop) definedBits |= 1 << 23;
-  if (style.defined.borderRight) definedBits |= 1 << 24;
-  if (style.defined.borderBottom) definedBits |= 1 << 25;
-  if (style.defined.borderLeft) definedBits |= 1 << 26;
-  if (style.defined.shaded) definedBits |= 1 << 27;
-  if (style.defined.floatLeft) definedBits |= 1 << 28;
-  if (style.defined.initialLetter) definedBits |= 1 << 29;
-  if (style.defined.whiteSpace) definedBits |= 1u << 30;
-  if (style.defined.fontFamily) definedBits |= 1u << 31;
+  const uint64_t allBits = style.defined.bits();
+  const auto definedBits = static_cast<uint32_t>(allBits);
   memcpy(out + offset, &definedBits, sizeof(definedBits));
   offset += sizeof(definedBits);
   memcpy(out + offset, &style.fontFamily, sizeof(style.fontFamily));
   offset += sizeof(style.fontFamily);
-  uint8_t extraBits = 0;
-  if (style.defined.textEmphasis) extraBits |= 1 << 0;
-  if (style.defined.textOrientation) extraBits |= 1 << 1;
-  if (style.defined.imageMaxHeight) extraBits |= 1 << 2;
-  if (style.defined.imageMaxWidth) extraBits |= 1 << 3;
-  out[offset] = extraBits;
+  out[offset] = static_cast<uint8_t>(allBits >> 32);
 }
 
 bool decodeStyleWire(const uint8_t (&in)[STYLE_WIRE_BYTES], CssStyle& style) {
@@ -631,46 +595,11 @@ bool decodeStyleWire(const uint8_t (&in)[STYLE_WIRE_BYTES], CssStyle& style) {
   uint32_t definedBits = 0;
   memcpy(&definedBits, in + offset, sizeof(definedBits));
   offset += sizeof(definedBits);
-  style.defined.textAlign = (definedBits & 1 << 0) != 0;
-  style.defined.fontStyle = (definedBits & 1 << 1) != 0;
-  style.defined.fontWeight = (definedBits & 1 << 2) != 0;
-  style.defined.textDecoration = (definedBits & 1 << 3) != 0;
-  style.defined.textIndent = (definedBits & 1 << 4) != 0;
-  style.defined.marginTop = (definedBits & 1 << 5) != 0;
-  style.defined.marginBottom = (definedBits & 1 << 6) != 0;
-  style.defined.marginLeft = (definedBits & 1 << 7) != 0;
-  style.defined.marginRight = (definedBits & 1 << 8) != 0;
-  style.defined.paddingTop = (definedBits & 1 << 9) != 0;
-  style.defined.paddingBottom = (definedBits & 1 << 10) != 0;
-  style.defined.paddingLeft = (definedBits & 1 << 11) != 0;
-  style.defined.paddingRight = (definedBits & 1 << 12) != 0;
-  style.defined.imageHeight = (definedBits & 1 << 13) != 0;
-  style.defined.imageWidth = (definedBits & 1 << 14) != 0;
-  style.defined.display = (definedBits & 1 << 15) != 0;
-  style.defined.direction = (definedBits & 1 << 16) != 0;
-  style.defined.verticalAlign = (definedBits & 1 << 17) != 0;
-  style.defined.listStyleType = (definedBits & 1 << 18) != 0;
-  style.defined.fontSize = (definedBits & 1 << 19) != 0;
-  style.defined.smallCaps = (definedBits & 1 << 20) != 0;
-  style.defined.pageBreakBefore = (definedBits & 1 << 21) != 0;
-  style.defined.pageBreakAfter = (definedBits & 1 << 22) != 0;
-  style.defined.borderTop = (definedBits & 1 << 23) != 0;
-  style.defined.borderRight = (definedBits & 1 << 24) != 0;
-  style.defined.borderBottom = (definedBits & 1 << 25) != 0;
-  style.defined.borderLeft = (definedBits & 1 << 26) != 0;
-  style.defined.shaded = (definedBits & 1 << 27) != 0;
-  style.defined.floatLeft = (definedBits & 1 << 28) != 0;
-  style.defined.initialLetter = (definedBits & 1 << 29) != 0;
-  style.defined.whiteSpace = (definedBits & 1u << 30) != 0;
-  style.defined.fontFamily = (definedBits & 1u << 31) != 0;
   memcpy(&style.fontFamily, in + offset, sizeof(style.fontFamily));
   offset += sizeof(style.fontFamily);
   const uint8_t extraBits = in[offset];
   if ((extraBits & ~CSS_DEFINED_EXTRA_MASK) != 0) return false;
-  style.defined.textEmphasis = (extraBits & 1 << 0) != 0;
-  style.defined.textOrientation = (extraBits & 1 << 1) != 0;
-  style.defined.imageMaxHeight = (extraBits & 1 << 2) != 0;
-  style.defined.imageMaxWidth = (extraBits & 1 << 3) != 0;
+  style.defined = CssPropertyFlags::fromBits(static_cast<uint64_t>(extraBits) << 32 | definedBits);
   return true;
 }
 

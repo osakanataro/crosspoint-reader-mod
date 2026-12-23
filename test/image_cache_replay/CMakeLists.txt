@@ -39,7 +39,8 @@ set(image_test_includes
   ${REPO_ROOT}/lib/ImageOps/include
   ${REPO_ROOT}/lib/Memory
   ${REPO_ROOT}/lib/miniz/src
-  ${REPO_ROOT}/lib/Serialization)
+  ${REPO_ROOT}/lib/Serialization
+  ${REPO_ROOT}/test/bmp_stream_writer/stubs)
 
 # Link the disabled converters alongside the enabled ones without changing firmware APIs.
 add_library(image_scalar_converters STATIC ScalarImageDecoders.cpp
