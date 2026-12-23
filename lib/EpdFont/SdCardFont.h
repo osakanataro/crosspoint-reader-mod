@@ -174,17 +174,6 @@ class SdCardFont {
   // True once after a loaded font first hits a corrupt glyph entry, so the UI can tell the user.
   static bool takeCorruptGlyphNotice() { return corruptGlyphNotice_.exchange(false); }
 
-  struct Stats {
-    uint32_t prewarmTotalMs = 0;
-    uint32_t sdReadTimeMs = 0;
-    uint32_t seekCount = 0;
-    uint32_t uniqueGlyphs = 0;
-    uint32_t bitmapBytes = 0;
-  };
-  void logStats(const char* label = "SDCF");
-  void resetStats();
-  const Stats& getStats() const { return stats_; }
-
   // Counters for INPUT_DIAG. Glyphs read one at a time through the overflow ring because no
   // prewarm covered them; mini-arena rebuilds (the reads go straight into the arena, so no other
   // figure records them) and their time; prewarms that bailed before any style was touched; and
@@ -431,7 +420,6 @@ class SdCardFont {
   // Ensures room for `needed` entries, at least doubling the capacity when it grows.
   bool growAdvanceTable(uint8_t styleIdx, uint32_t needed);
 
-  Stats stats_;
   uint32_t overflowLoads_ = 0;
   uint32_t miniRebuilds_ = 0;
   uint32_t miniRebuildMs_ = 0;
