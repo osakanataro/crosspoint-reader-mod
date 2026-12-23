@@ -102,6 +102,17 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 88 (OST fork)
+
+Same layout as version 87. Table cells in horizontal books have no first-line indent,
+and the column widths include the cell padding set by the book.
+
+### Version 87 (OST fork)
+
+Same layout as version 86. Horizontal table columns are measured with the CJK line
+break rules, so a sentence without spaces no longer takes the width of the other
+columns.
+
 ### Version 86 (OST fork)
 
 Same layout as version 85. In vertical text, a space inside a sized span takes that
@@ -497,7 +508,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 86
+#define EXPECTED_VERSION 88
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256

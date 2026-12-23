@@ -2483,6 +2483,84 @@ TEST_F(ChapterTableBorderTest, ScansColumnWidthsFromMarkup) {
   EXPECT_EQ(parser.tableColumnWidths[1], 200 - 24);
 }
 
+TEST_F(ChapterTableBorderTest, CellsHaveNoFirstLineIndent) {
+  parser.paragraphIndentSpaces = 3;
+  open("table", nullptr);
+  open("tr", nullptr);
+  open("td", nullptr);
+  EXPECT_EQ(parser.currentTextBlock->paragraphIndentSpaces, 0);
+  close("td");
+  close("tr");
+  close("table");
+  EXPECT_EQ(parser.currentTextBlock->paragraphIndentSpaces, 3);
+}
+
+TEST_F(ChapterTableBorderTest, CjkColumnsMeasurePerCharacterAndKeepNumbersWhole) {
+  const ScopedTempDir tempDir;
+  const auto path = tempDir.path() / "table-cjk.xhtml";
+  const auto measureTable = [&](const std::string& html) {
+    HalFile output;
+    EXPECT_TRUE(output.open(path.c_str(), "wb"));
+    output.write(html.data(), html.size());
+    output.close();
+    HalFile input;
+    EXPECT_TRUE(input.open(path.c_str(), "rb"));
+    ChapterHtmlSlimParser::TableColumnMeasure measure;
+    EXPECT_TRUE(parser.measureTableColumns(input, measure));
+    return measure;
+  };
+  renderer.sdFont = true;
+  const std::string note = "少し長めの備考を入れて折り返しを見る";  // 18 characters, longer than the scan buffer
+  const auto measure = measureTable("<table><tr><td>一行目</td><td>4,567</td><td>" + note + "</td></tr></table>");
+  EXPECT_EQ(renderer.coldMeasurements, 0u);
+  const int cell = renderer.getCjkCellWidth(parser.fontId);
+  const int number = renderer.getTextAdvanceX(parser.fontId, "4,567", EpdFontFamily::REGULAR);
+  EXPECT_EQ(measure.minWidth[0], cell);
+  EXPECT_EQ(measure.prefWidth[0], 3 * cell);
+  EXPECT_EQ(measure.minWidth[1], number);
+  EXPECT_EQ(measure.minWidth[2], cell);
+  EXPECT_EQ(measure.prefWidth[2], 18 * cell);
+  EXPECT_TRUE(measure.breaksCjk[0]);
+  EXPECT_FALSE(measure.breaksCjk[1]);
+
+  // Not wide enough for the note: the short entry and the number stay whole, the note wraps.
+  parser.viewportWidth = static_cast<uint16_t>(3 * cell + number + 8 * cell + 3 * 8);
+  parser.planTableColumns(measure);
+  ASSERT_EQ(parser.tableColumnCount, 3);
+  EXPECT_GE(parser.tableColumnWidths[0], 3 * cell + 8);
+  EXPECT_GE(parser.tableColumnWidths[1], number + 8);
+  EXPECT_GE(parser.tableColumnWidths[2], 7 * cell + 8);
+  EXPECT_EQ(parser.tableColumnWidths[0] + parser.tableColumnWidths[1] + parser.tableColumnWidths[2],
+            parser.viewportWidth);
+
+  // Too narrow even for that: the note gives way, the number still fits.
+  parser.viewportWidth = static_cast<uint16_t>(2 * cell + number + 2 * cell + 3 * 8);
+  parser.planTableColumns(measure);
+  EXPECT_GE(parser.tableColumnWidths[1], number + 8);
+
+  // Author padding counts, whichever selector sets it.
+  parser.viewportWidth = 480;
+  {
+    std::ofstream css(tempDir.path() / "table.css");
+    css << "td { padding: 0 10px } td.Wide { padding-left: 30px } tbody tr td.row { padding-right: 20px }";
+  }
+  HalFile cssFile;
+  ASSERT_TRUE(cssFile.open((tempDir.path() / "table.css").c_str(), "rb"));
+  ASSERT_EQ(cssParser.loadFromStream(cssFile), CssParser::ParseResult::Complete);
+  const auto padded = measureTable(
+      "<table><tbody><tr><td>1</td><td class=\"Wide\">2</td><td class='row'>3</td>"
+      "<td style=\"padding-left:0\">4</td></tr></tbody></table>");
+  EXPECT_EQ(padded.padding[0], 20);
+  EXPECT_EQ(padded.padding[1], 40);
+  EXPECT_EQ(padded.padding[2], 30);
+  EXPECT_EQ(padded.padding[3], 10);
+
+  // Punctuation stays with its neighbour, and Latin words are not split.
+  const auto mixed = measureTable("<table><tr><td>「あ」。</td><td>well-known</td></tr></table>");
+  EXPECT_EQ(mixed.minWidth[0], renderer.getTextAdvanceX(parser.fontId, "「あ」。", EpdFontFamily::REGULAR));
+  EXPECT_EQ(mixed.minWidth[1], renderer.getTextAdvanceX(parser.fontId, "well-known", EpdFontFamily::REGULAR));
+}
+
 TEST_F(ChapterTableBorderTest, RowsUsePlannedColumnWidths) {
   ChapterHtmlSlimParser::startElement(&parser, "table", nullptr);
   parser.tableColumnWidths = {100, 380};

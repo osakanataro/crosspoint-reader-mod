@@ -106,7 +106,9 @@ namespace {
 // v85: Kerning and shaped positions scale with an enlarged font, and long sideways runs split by
 //   the font they are drawn in.
 // v86: Spaces in a sized span take its size, and sideways runs split inside the block's insets.
-constexpr uint8_t SECTION_FILE_VERSION = 86;
+// v87: Table columns are measured with the CJK line break rules.
+// v88: Table cells have no first-line indent; column widths include author padding.
+constexpr uint8_t SECTION_FILE_VERSION = 88;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects
