@@ -546,7 +546,6 @@ void CrossPointWebServer::handleClient() {
   }
 
   server->handleClient();
-  InputDiag::notePoint("web:http");
   // WebServer otherwise keeps the last request's argument strings allocated
   // until another request arrives. They are no longer observable once its
   // handler returns, so release them now instead of retaining a JSON body.
@@ -555,7 +554,6 @@ void CrossPointWebServer::handleClient() {
   // Handle WebSocket events
   if (wsServer) {
     wsServer->loop();
-    InputDiag::notePoint("web:ws-loop");
     closeIdleWsClients(*wsServer);
   }
 

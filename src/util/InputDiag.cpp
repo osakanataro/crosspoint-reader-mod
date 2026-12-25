@@ -218,7 +218,7 @@ uint32_t aaWorstMsbSdDraws = 0;
 
 // Snapshot of the RTC log ring taken at a failure, waiting to be written out.
 constexpr char LOG_PATH[] = "/input-diag-log.txt";
-char capturedLogs[2048];
+char capturedLogs[2048 + 32];  // the build line on top of the log
 bool capturedLogsPending = false;
 bool capturedLogsIsFailure = false;
 
