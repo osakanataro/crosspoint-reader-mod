@@ -215,6 +215,7 @@ class CrossPointWebServer::RouteHandler final : public RequestHandler {
     const Route* route = find(method, uri);
     if (!route) return false;
     route->handle(owner_);
+    InputDiag::notePoint(route->path);
     return true;
   }
   void upload(WebServer&, const String& uri, HTTPUpload&) override {
@@ -545,6 +546,7 @@ void CrossPointWebServer::handleClient() {
   }
 
   server->handleClient();
+  InputDiag::notePoint("web:http");
   // WebServer otherwise keeps the last request's argument strings allocated
   // until another request arrives. They are no longer observable once its
   // handler returns, so release them now instead of retaining a JSON body.
@@ -553,6 +555,7 @@ void CrossPointWebServer::handleClient() {
   // Handle WebSocket events
   if (wsServer) {
     wsServer->loop();
+    InputDiag::notePoint("web:ws-loop");
     closeIdleWsClients(*wsServer);
   }
 
@@ -1030,6 +1033,7 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
 
     LOG_DBG("WEB", "[UPLOAD] File created successfully: %s", uploadWritePath(state).c_str());
   } else if (upload.status == UPLOAD_FILE_WRITE) {
+    InputDiag::notePoint("web:http-rx");
     if (dropUploadIfCancelled()) return;
     if (state.file && state.error.isEmpty()) {
       // Buffer incoming data and flush when buffer is full
@@ -3084,7 +3088,9 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
         return;
       }
       resetTaskWatchdogIfSubscribed();
+      InputDiag::notePoint("web:ws-rx");
       size_t written = wsUploadFile.write(payload, length);
+      InputDiag::notePoint("web:ws-write");
       resetTaskWatchdogIfSubscribed();
 
       if (written != length) {

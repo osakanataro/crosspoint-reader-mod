@@ -19,6 +19,7 @@
 
 #include "CjkBreaks.h"
 #include "InlineImageToken.h"
+#include "ReaderRenderSpec.h"
 #include "TokenBoundary.h"
 #include "hyphenation/HyphenationCommon.h"
 #include "hyphenation/Hyphenator.h"
@@ -874,6 +875,9 @@ int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const GfxRenderer
     return 0;
   }
   if (blockStyle.textIndentDefined && blockStyle.textIndent < 0) return blockStyle.textIndent;
+  if (paragraphIndentSpaces == PARAGRAPH_INDENT_BOOK_STYLE) {
+    return blockStyle.textIndentDefined ? blockStyle.textIndent : 0;
+  }
   if (paragraphIndentSpaces == 0) return 0;
   return scaleSpace(renderer.getSpaceWidth(fontId, EpdFontFamily::REGULAR), wordSpacingPercent) * paragraphIndentSpaces;
 }
@@ -1083,7 +1087,8 @@ void ParsedText::layoutVerticalColumns(
   if (!lineEmitted && !firstLineConsumed) {
     if (blockStyle.textIndentDefined) {
       verticalIndent = std::max<int>(blockStyle.textIndent, -static_cast<int>(blockStyle.topInset()));
-    } else if (naturalAlign && paragraphIndentSpaces != 0 && !beginsWithIdeographicSpace()) {
+    } else if (naturalAlign && paragraphIndentSpaces != 0 && paragraphIndentSpaces != PARAGRAPH_INDENT_BOOK_STYLE &&
+               !beginsWithIdeographicSpace()) {
       verticalIndent = cjkCharAdvance;
     }
   }

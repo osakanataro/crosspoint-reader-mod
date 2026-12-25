@@ -15,6 +15,32 @@ namespace {
 // ESP32 doesn't have real-time clock set by default, so we use a fixed epoch date
 // as a fallback. The date is not critical for WebDAV Class 1 operations.
 const char* FIXED_DATE = "Thu, 01 Jan 2024 00:00:00 GMT";
+
+// Refuses a move or copy onto the source itself, or of a folder into itself. Overwriting would
+// delete the source first; SdFat would link the folder inside itself and unlink it outside, and no
+// path would lead to its files any more. The entries are compared by their place on the card, since
+// another letter case or an 8.3 alias names the same one. Sends the response and returns true when
+// refused.
+bool refusedAsOwnTarget(WebServer& s, const String& srcPath, const String& dstPath) {
+  const HalFile src = Storage.open(srcPath.c_str());
+  const uint32_t srcCluster = src ? src.firstCluster() : 0;
+  if (src && srcCluster == 0) return false;  // an empty file: nothing to lose
+  // The destination, then each folder above it.
+  for (int end = dstPath.length(); end > 0; end = dstPath.lastIndexOf('/', end - 1)) {
+    const String path = dstPath.substring(0, end);
+    if (src && !Storage.exists(path.c_str())) continue;
+    const HalFile entry = Storage.open(path.c_str());
+    if (!src || !entry) {
+      s.send(500, "text/plain", "Failed to compare paths");
+      return true;
+    }
+    if (entry.firstCluster() == srcCluster) {
+      s.send(403, "text/plain", "Destination is the source or inside it");
+      return true;
+    }
+  }
+  return false;
+}
 }  // namespace
 
 // ── RequestHandler interface ─────────────────────────────────────────────────
@@ -532,6 +558,8 @@ void WebDAVHandler::handleMove(WebServer& s) {
     }
   }
 
+  if (refusedAsOwnTarget(s, srcPath, dstPath)) return;
+
   bool dstExists = Storage.exists(dstPath.c_str());
   if (dstExists && !overwrite) {
     s.send(412, "text/plain", "Destination exists and Overwrite is F");
@@ -612,6 +640,8 @@ void WebDAVHandler::handleCopy(WebServer& s) {
       return;
     }
   }
+
+  if (refusedAsOwnTarget(s, srcPath, dstPath)) return;
 
   bool dstExists = Storage.exists(dstPath.c_str());
   if (dstExists && !overwrite) {

@@ -45,6 +45,7 @@ class TextSettingsActivity final : public UiTabListActivity {
   };
   enum class StyleRow {
     FocusReading,
+    ReadingGuidelines,
     Hyphenation,
     EmbeddedStyle,
     AntiAliasing,

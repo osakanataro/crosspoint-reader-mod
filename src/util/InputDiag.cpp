@@ -1281,7 +1281,8 @@ void InputDiag::captureLogs(const char* reason, const bool failure) {
   // another screen) no longer holds.
   char glyphMissBuf[GLYPH_MISS_EVENTS * 12] = "";
   formatGlyphMisses(glyphMissBuf, sizeof(glyphMissBuf));
-  const int len = snprintf(capturedLogs, sizeof(capturedLogs), "reason=%s\nuptime_ms=%lu\nglyph_miss=%u last=%s\n\n%s",
+  const int len = snprintf(capturedLogs, sizeof(capturedLogs),
+                           "build=" OST_BUILD_ID "\nreason=%s\nuptime_ms=%lu\nglyph_miss=%u last=%s\n\n%s",
                            reason ? reason : "?", millis(), glyphMissTotal, glyphMissBuf, logs.c_str());
   if (len <= 0) return;
   capturedLogsPending = true;

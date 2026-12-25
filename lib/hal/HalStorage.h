@@ -102,6 +102,9 @@ class HalFile : public Print {
   size_t fileSize();
   uint64_t fileSize64();
   uint32_t modificationTime();
+  // Where the entry's data starts on the card: equal for two handles of one file or folder, however
+  // each path spells it. 0 for an empty file.
+  uint32_t firstCluster() const;
   bool seek(size_t pos);
   bool seek64(uint64_t pos);
   bool seekCur(int64_t offset);

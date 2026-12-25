@@ -102,6 +102,14 @@ if (parsedSize != fileSize) {
 
 ## `section.bin`
 
+### Version 93 (OST fork)
+
+Takes in upstream version 83 and marks vertical text blocks with flag bit 3 (`FLAG_VERTICAL`)
+instead of bit 2, which is now upstream's `FLAG_HEADING`: text of an HTML `h1`–`h6` heading,
+which reading guidelines skip. Blocks nested in a heading stay on the page with the text after
+it, and a table cell line stores the distance from its cell to the right edge of the text area
+in `marginRight`.
+
 ### Version 92 (OST fork)
 
 Same layout as version 91. Table columns stay within the page when empty cells have wide
@@ -521,14 +529,15 @@ superscript, and subscript. The format also includes:
   on-disk order mirrors the in-RAM arena so the firmware reads a whole block
   payload with a single allocation and a single SD read
 
-ImHex pattern:
+ImHex pattern for completed Sections. This pattern accepts version 93 only and
+rejects partial Sections marked `0xBD`.
 
 ```c++
 import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 92
+#define EXPECTED_VERSION 93
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
@@ -562,6 +571,7 @@ enum WordStyle : u8 {
     STRIKETHROUGH = 8,
     SUP = 16,
     SUB = 32,
+    RUBY_CONTINUE = 64,  // follower word in a ruby group
     DISCRETIONARY_HYPHEN = 128  // trailing hyphen inserted by line breaking
 };
 
@@ -594,13 +604,13 @@ struct BlockStyle {
 
 struct TextBlock {
     u16 wordCount;
-    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v74). Bit 2: vertical column (v81)")]];
+    u8 flags [[comment("Bit 0: focus split arrays present. Bit 1: display text present (v74). Bit 2: HTML heading, bit 3: vertical column (v93)")]];
     u16 textBytes [[comment("Total size of text[], including one NUL per word")]];
     u16 paragraphStartWord [[comment("Visual index of the paragraph's first logical word, 0xFFFF = continuation line")]];
     if ((flags & 2) != 0) {
         u16 displayBytes [[comment("Total size of display[], including one NUL per stored entry")]];
     }
-    if ((flags & 4) != 0) {
+    if ((flags & 8) != 0) {
         u16 vertCellWidth [[comment("Full-width cell of the block font, in pixels")]];
     }
 
@@ -608,7 +618,7 @@ struct TextBlock {
         u32 sourceRange[wordCount * 2] [[comment("Chapter codepoint range of each word: start, end (exclusive)")]];
         u16 textOff[wordCount] [[comment("Byte offset of word i's text within text[]")]];
         s16 wordXPos[wordCount];
-        if ((flags & 4) != 0) {
+        if ((flags & 8) != 0) {
             s16 wordYPos[wordCount] [[comment("Offset down the column")]];
         }
         if ((flags & 1) != 0) {
@@ -762,7 +772,7 @@ struct SectionBin {
     bool focusReadingEnabled;
     s8 characterSpacing;
     u8 wordSpacingPercent;
-    bool publisherFonts;
+    u8 publisherFonts; // 0 off, 1 ignore body font, 2 all
     bool isVertical;
 
     u16 pageCount;
@@ -801,9 +811,9 @@ struct SectionBin {
 SectionBin section @ 0x00;
 
 u32 fileSize = std::mem::size();
-u32 parsedSize = $;
+u32 parsedSize = section.visibleTextLutOffset + section.pageCount * 4;
 if (parsedSize != fileSize) {
-    std::warning(std::format("Unparsed data detected: {} bytes remaining at offset 0x{:X}", fileSize - parsedSize, parsedSize));
+    std::warning(std::format("Section end mismatch: expected 0x{:X}, file size 0x{:X}", parsedSize, fileSize));
 }
 ```
 

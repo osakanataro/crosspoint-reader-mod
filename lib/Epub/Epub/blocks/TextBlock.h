@@ -78,7 +78,8 @@ class TextBlock final : public Block {
   // Serialized flags byte.
   static constexpr uint8_t FLAG_FOCUS = 1;
   static constexpr uint8_t FLAG_DISPLAY = 2;
-  static constexpr uint8_t FLAG_VERTICAL = 4;  // OST: ypos array and vertCellWidth present
+  static constexpr uint8_t FLAG_HEADING = 4;
+  static constexpr uint8_t FLAG_VERTICAL = 8;  // OST: ypos array and vertCellWidth present
 
   uint16_t numWords = 0;
   uint16_t paragraphStartWord = UINT16_MAX;  // Visual index of the paragraph's first logical word.
@@ -171,6 +172,8 @@ class TextBlock final : public Block {
   int wordYOffset(const GfxRenderer& renderer, int sectionFontId, uint16_t i) const;
   // Extra height the line needs beyond its block font for taller words.
   int extraAscent(const GfxRenderer& renderer, int sectionFontId) const;
+  // Offset from the line top to its reading guideline, or 0 for headings, blank lines and vertical columns.
+  int guidelineOffset(const GfxRenderer& renderer, int sectionFontId) const;
   bool isEmpty() override { return numWords == 0; }
   bool valid() const { return isValid; }
   uint16_t wordCount() const { return numWords; }

@@ -112,7 +112,9 @@ namespace {
 // v90: Column widths follow row and span styles, and cells with colspan=1.
 // v91: Tables with an empty column keep their planned widths, and nested sizes match the layout.
 // v92: Planned columns with wide empty cells stay within the page.
-constexpr uint8_t SECTION_FILE_VERSION = 92;
+// v93: upstream v83 merged: lines store whether they are a heading and, in tables, their cell's right edge, for
+//   reading guidelines; the vertical flag of a TextBlock moved to bit 3.
+constexpr uint8_t SECTION_FILE_VERSION = 93;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects
